@@ -1,0 +1,31 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+coverage/
+
+# Environment & local secrets
+.env
+.env.*
+*.local
+
+# Keys & certificates
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Databases & logs
+*.sqlite
+*.db
+*.log
+npm-debug.log*
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Editor
+.vscode/*
+!.vscode/extensions.json

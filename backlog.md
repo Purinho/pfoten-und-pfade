@@ -1,0 +1,7 @@
+- mann kann unendlich versuche haben um beute zu fangen.
+- Man kann bis zu 3 beutestücke mitnehmen
+- gefährten haben keine festen aufgaben(fährtenleser,wächter...)eine heilerin gibt es.
+- mit gefährten kann man sprechen
+- alle 10-13 spieltage wechseln jareszeiten
+- stürme sind nur im sommer und mann kann die höhle nicht verlassen
+- aufgabe 3 ist:finde deine mentorkatze
