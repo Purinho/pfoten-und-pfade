@@ -1,11 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import {
+  ACTIVE_SLOT_STORAGE_KEY,
   SAVE_SLOTS,
   SAVE_VERSION,
   createEmptySave,
   deserializeSave,
+  getSaveSlotKey,
   serializeSave,
 } from '../save';
+import { createInitialClanState } from '../clan';
+import { createInitialPlayerState } from '../player';
+import { createInitialQuestState } from '../quests';
+import { createInitialSurvivalState } from '../survival';
+import { createInitialTerritoryState } from '../territory';
+import { getZone } from '../world';
 
 describe('save serialization', () => {
   it('exposes exactly three save slots', () => {
@@ -88,5 +96,100 @@ describe('save serialization', () => {
         }),
       ),
     ).toBeNull();
+
+    // Rejects invalid ISO savedAt, whitespace clanName, non-integer day, extra fields stripped
+    expect(
+      deserializeSave(
+        JSON.stringify({
+          version: 1,
+          slotId: 1,
+          clanName: 'A',
+          day: 1,
+          season: 'spring',
+          currentZone: 'camp',
+          savedAt: 'not-a-date',
+        }),
+      ),
+    ).toBeNull();
+    expect(
+      deserializeSave(
+        JSON.stringify({
+          version: 1,
+          slotId: 1,
+          clanName: '   ',
+          day: 1,
+          season: 'spring',
+          currentZone: 'camp',
+          savedAt: '2026-12-27T12:00:00.000Z',
+        }),
+      ),
+    ).toBeNull();
+    expect(
+      deserializeSave(
+        JSON.stringify({
+          version: 1,
+          slotId: 1,
+          clanName: 'A',
+          day: 1.5,
+          season: 'spring',
+          currentZone: 'camp',
+          savedAt: '2026-12-27T12:00:00.000Z',
+        }),
+      ),
+    ).toBeNull();
+
+    // Trims clanName and strips unknown properties
+    const cleaned = deserializeSave(
+      JSON.stringify({
+        version: 1,
+        slotId: 1,
+        clanName: '  Moosclan  ',
+        day: 5,
+        season: 'autumn',
+        currentZone: 'river',
+        savedAt: '2026-12-27T12:00:00.000Z',
+        unexpected: 'ignored',
+      }),
+    );
+    expect(cleaned).toEqual({
+      version: 1,
+      slotId: 1,
+      clanName: 'Moosclan',
+      day: 5,
+      season: 'autumn',
+      currentZone: 'river',
+      savedAt: '2026-12-27T12:00:00.000Z',
+    });
+  });
+
+  it('roundtrips a full SaveDataV1 with GameSavePayload and exposes slot keys', () => {
+    expect(getSaveSlotKey(1)).toBe('slot_1');
+    expect(getSaveSlotKey(2)).toBe('slot_2');
+    expect(getSaveSlotKey(3)).toBe('slot_3');
+    expect(ACTIVE_SLOT_STORAGE_KEY).toBe('active_slot');
+
+    const zone = getZone('forest');
+    const save = {
+      ...createEmptySave(1, 'Sternenpfad', '2027-01-01T12:00:00.000Z'),
+      day: 4,
+      season: 'summer' as const,
+      currentZone: 'forest' as const,
+      payload: {
+        player: createInitialPlayerState(zone),
+        survival: createInitialSurvivalState(),
+        clan: createInitialClanState(),
+        territory: createInitialTerritoryState(),
+        quests: createInitialQuestState(),
+        fedStreakDays: 3,
+        wasWetThisDay: true,
+        stealthBypassedToday: false,
+      },
+    };
+
+    const roundtrip = deserializeSave(serializeSave(save));
+    expect(roundtrip).toEqual(save);
+    expect(roundtrip?.payload?.fedStreakDays).toBe(3);
+    expect(roundtrip?.payload?.wasWetThisDay).toBe(true);
+    expect(roundtrip?.payload?.stealthBypassedToday).toBe(false);
   });
 });

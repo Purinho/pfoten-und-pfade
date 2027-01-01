@@ -1,4 +1,4 @@
-[← Zurück zur Übersicht](./README.md) | **Status:** Abgeschlossen (Stand: 2026-12-26)
+[← Zurück zur Übersicht](./README.md) | **Status:** Abgeschlossen (Stand: 2026-12-27)
 
 # 02 – Spielmechanik & Steuerung
 
@@ -14,7 +14,7 @@ Die Steuerung von **Pfoten und Pfade** ist konsequent auf **Tablet-Querformat (`
 - **Linke Bildschirmseite — Virtueller Joystick**:
   - Steuert die Lauf- und Schwimmrichtung in der 2.5D-isometrischen Welt.
 - **Rechte Bildschirmseite — Pfoten-Knopf, Ducken-Toggle & Kontext-Buttons**:
-  - **Pfoten-Knopf (Hauptaktion)**: Kontextabhängig für **Jagen/Fangsprung**, **Kräuter/Moos sammeln**, **Interagieren** (Höhle, Gefährten, Nest, Zonenübergang). Das Icon/die Umrandung zeigt dezent die aktuelle Aktion an.
+  - **Pfoten-Knopf (Hauptaktion)**: Kontextabhängig für **Jagen/Fangsprung**, **Kräuter/Moos sammeln**, **Interagieren & Sprechen** (Höhle, Gespräche mit Gefährten, Nest, Zonenübergang). Das Icon/die Umrandung zeigt dezent die aktuelle Aktion an.
   - **Ducken-Toggle-Button (`F2.2`)**: Eigener kleiner Toggle-Button neben dem Pfoten-Knopf für geducktes Anpirschen — deutlich präziser auf Touchscreens als eine halbe Joystick-Auslenkung.
   - **Kontext-Buttons** (nur bei Bedarf sichtbar): z. B. **Paddeln** (im Wasser), **Rennen/Halten** (an der Straße), **Heilzeile/Nachschlagewerk** öffnen.
 - **Obere Ecke — Kreuz-Symbol (Speichern & Fortsetzen, `F2.4`)**:
@@ -37,7 +37,7 @@ Die Steuerung von **Pfoten und Pfade** ist konsequent auf **Tablet-Querformat (`
 ### 2.3 Tageszyklus (`F2.3`)
 - **Kein Echtzeit-Timer**: Das Spiel erzeugt keine hektische Echtzeit-Uhr beim Erkunden.
 - Der Tag endet erst, wenn die Katze **im Moosbett schläft** — **oder** wenn ihre Ausdauer komplett erschöpft ist (Not-Rückzug / Zwangsende des Tages).
-- Beim Tageswechsel werden alle täglichen Systeme ausgewertet: Nahrungsverbrauch, Krankheits-/Wund-Timer (3 Tage schwer / 6 Tage tödlich), 3-Tage-Patrouillen-Zähler, Jahreszeiten-Fortschritt (alle 8–10 Tage), Alterung der Jungen, Ergebnisse der Clan-Aufgaben sowie Regeneration.
+- Beim Tageswechsel werden alle täglichen Systeme ausgewertet: Nahrungsverbrauch, Krankheits-/Wund-Timer (3 Tage schwer / 6 Tage tödlich), 3-Tage-Patrouillen-Zähler, Jahreszeiten-Fortschritt (alle 10–13 Tage), Alterung der Jungen, Ergebnisse der Clan-Aufgaben sowie Regeneration.
 
 ---
 

@@ -1,4 +1,4 @@
-[← Zurück zur Übersicht](./README.md) | **Status:** Abgeschlossen (Stand: 2026-12-26)
+[← Zurück zur Übersicht](./README.md) | **Status:** Abgeschlossen (Stand: 2026-12-27)
 
 # 08 – Technische Architektur, UI & Roadmap
 
@@ -18,14 +18,14 @@ Um die spätere Android-Native-Portierung ohne Neuschreibung der Spiellogik zu e
 
 1. **Reine Spiel-Engine (`src/engine/`)**:
    - **TypeScript** ohne DOM- oder Browser-Abhängigkeiten.
-   - Enthält: Simulation (Tag ohne Echtzeit-Timer, Jahreszeiten 8–10 Tage, Stürme, Hunger, 3/6-Tage-Krankheitstimer, Alterung der Jungen), 1v1-Kampflogik (Schere-Stein-Papier + Gegner-Ansagen), Jagd-Zustandsautomat, Geruchsspur-Pathfinding (A*/Dijkstra über Zonen), Clan-/Spezialisierungslogik, Wiederbelebungs-Prüfung, Aufgaben-Tracker (35 Quests), Speicher-Serialisierung (`SaveDataV1`, 3 Clan-Slots).
+   - Enthält: Simulation (Tag ohne Echtzeit-Timer, Jahreszeiten 10–13 Tage, Sommer-Stürme (Höhlensperre), Hunger, 3/6-Tage-Krankheitstimer, Alterung der Jungen), 1v1-Kampflogik (Schere-Stein-Papier + Gegner-Ansagen), Jagd-Zustandsautomat, Geruchsspur-Pathfinding (A*/Dijkstra über Zonen), Clan-/Heilerin- & Dialoglogik, Wiederbelebungs-Prüfung, Aufgaben-Tracker (36 Quests), Speicher-Serialisierung (`SaveDataV1`, 3 Clan-Slots).
 2. **Rendering- & Audio-Schicht (`src/game/`)**:
    - **PixiJS v8** (WebGL 2.5D-Renderer) — ultraschnelles Rendering auf Android-Tablets.
    - Rendert isometrische Tiles (`25×25` bis `40×40`), Tiefensortierung (Y-Sort), Katzen-/Beute-/Raubtier-Sprites, Strömungspartikel, gelbe Geruchsspur und Fahrzeuge.
    - **Asset-Pipeline (`F1.6`)**: Zuerst saubere Platzhalter-Sprites; die finalen illustrierten Naturbuch-Sprites werden über die **Google-Flow-Pipeline** (analog zu *Beastfront*) generiert.
    - **Audio (`F1.7`)**: Dezente Natur-SFX (Wind, Fluss, Pfotenschritte, Miauen/Fauchen) über Web Audio API / `AudioAdapter`.
 3. **UI-Overlay & Plattform-Adapter (`src/ui/`, `src/platform/`)**:
-   - **React + TypeScript + Vite** für HUD-Elemente (Joystick, Pfoten-Knopf, Ducken-Toggle, Naturbuch-Minikarte, Kreuz-Menü, Nachschlagewerk, Kampf-Buttons, Höhlen-/Clan-Übersicht).
+   - **React + TypeScript + Vite** für HUD-Elemente (Joystick, Pfoten-Knopf, Ducken-Toggle, Naturbuch-Minikarte, Kreuz-Menü, Nachschlagewerk, Kampf-Buttons, Höhlen-/Clan-Übersicht, Dialogbox für Gefährten-Gespräche).
    - **Plattform-Adapter (`StorageAdapter`, `HapticsAdapter`, `AudioAdapter`)**:
      - Im Web: `localStorage` / `IndexedDB`, Web Audio API.
      - Auf Android (**Capacitor**, `F8.3`): Wrapper baut APK/AAB und bindet `@capacitor/preferences` / Filesystem, Vollbild/Landscape-Lock sowie `@capacitor/haptics` (Vibration bei Treffer/Fangsprung) ein — Engine und UI bleiben unverändert.
@@ -56,9 +56,9 @@ Um die spätere Android-Native-Portierung ohne Neuschreibung der Spiellogik zu e
 | --- | --- | --- |
 | **Phase 0 – Projekt-Setup** | Grundgerüst & Git-Repo | Eigenes Git-Repo in `pfoten und pfade/`, Vite + React + TS + **PixiJS v8** + Vitest, Plattform-Adapter, leere 2.5D-Szene |
 | **Phase 1 – Kern-Steuerung & Welt** | Bewegung in 2.5D | Isometrische Höhle + Wald-Zone (`25×25`–`40×40`), virtueller Joystick + Tastatur-Fallback, Pfoten-Knopf, Ducken-Toggle, Minikarte, Zonenwechsel |
-| **Phase 2 – Jagd, Kräuter & Geruchsspur** | Erste Survival-Schleife | Anpirschen + Fangsprung (Maul-Limit 1–2), 5+1 Kräuter im Nachschlagewerk (inkl. Sternenkraut), gelbe Geruchsspur, Moosbett & Schlafen/Tagesende |
+| **Phase 2 – Jagd, Kräuter & Geruchsspur** | Erste Survival-Schleife | Anpirschen + Fangsprung (Maul-Limit bis zu 3, unendlich Jagd-Versuche), 5+1 Kräuter im Nachschlagewerk (inkl. Sternenkraut), gelbe Geruchsspur, Moosbett & Schlafen/Tagesende |
 | **Phase 3 – Wasser, Straße & 1v1-Kampf** | Risiko & Gefahren | Fluss + Strömung + `nasses Fell`, *Run-and-Pause*-Straße, Schere-Stein-Papier-1v1 mit Gegner-Ansagen (Dachs, Fuchs, Hund), 3/6-Tage-Krankheitstimer |
-| **Phase 4 – Clan, Nachwuchs & Kampagne** | Volles Meta-Game | Rekrutierung (bis 5 Gefährten + 1 Begleiter), Lager-Spezialisierungen & tägliche Aufgaben, Wiederbelebung, 3 Junge (Alterung X/Y) + 3 Disziplinen + Mentor-Prüfung, 35 Aufgaben, 3-Tage-Patrouille, Jahreszeiten (8–10 Tage) & Stürme |
+| **Phase 4 – Clan, Nachwuchs & Kampagne** | Volles Meta-Game | Rekrutierung (bis 5 Gefährten + 1 Begleiter), Heilerin-Rolle, Gefährten-Gespräche & flexible tägliche Aufgaben, Wiederbelebung, 3 Junge (Alterung X/Y) + 3 Disziplinen + Mentor-Prüfung, 36 Aufgaben, 3-Tage-Patrouille, Jahreszeiten (10–13 Tage) & Sommer-Stürme |
 | **Phase 5 – Assets, Audio & Android-Build** | Tablet-Release | **Google-Flow-Sprites** im Naturbuch-Stil, Natur-SFX, Balancing, **Capacitor Android-Port** (APK/AAB, Haptik, Landscape-Lock) & Test auf dem Android-Tablet |
 
 ---

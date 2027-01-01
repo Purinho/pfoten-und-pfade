@@ -1,4 +1,4 @@
-[← Zurück zur Übersicht](./README.md) | **Status:** Abgeschlossen (Stand: 2026-12-26)
+[← Zurück zur Übersicht](./README.md) | **Status:** Abgeschlossen (Stand: 2026-12-27)
 
 # 04 – Jagd- & Kampfsystem
 
@@ -10,13 +10,13 @@ Jagd und Kampf bilden das zentrale Risiko-Belohnungs-System außerhalb des Lager
 
 ## 2. Detaillierte Aspekte & Festgelegtes Design
 
-### 2.1 Jagd (Anpirschen in Echtzeit, `F4.3`, `F4.4`)
+### 2.1 Jagd (Anpirschen in Echtzeit, `F4.3`, `F4.4`, `F4.5`)
 1. **Beute entdecken**: Beutetiere (z. B. Mäuse, Vögel, Kaninchen, Fische am Ufer) besitzen ein **Sicht- und Gehörfeld** *(bewusst ohne Windrichtung, `F4.4`)*.
 2. **Anpirschen**: Über den **Ducken-Toggle-Button** (`F2.2`) arbeitet sich die Katze geduckt an die Beute heran, ohne deren **Flucht-/Aufschreck-Balken** zu füllen.
 3. **Fangsprung**: Sobald die Katze in Sprungreichweite ist, leuchtet der **Pfoten-Knopf** auf — Drücken löst den gezielten Fangsprung aus.
 4. **Erfolg/Fehlschlag & Beutewert (`F4.3`)**:
-   - Jedes gefangene Beutetier zählt einheitlich als **1 Beutestück** (Maul-Limit unterwegs: **1–2 Beutestücke** gleichzeitig, siehe `F3.3`).
-   - Ein zu früher/später Sprung verscheucht die Beute und kostet Ausdauer.
+   - Jedes gefangene Beutetier zählt einheitlich als **1 Beutestück** (Maul-Limit unterwegs: **bis zu 3 Beutestücke** gleichzeitig, siehe `F3.3`).
+   - **Unendlich viele Versuche (`F4.5`)**: Man hat **unendlich viele Versuche**, um Beute zu fangen — ein fehlgeschlagener Fangsprung kostet ggf. Ausdauer oder verscheucht das einzelne Tier, es gibt jedoch kein Versuchs-Limit.
 
 ### 2.2 Rundenbasierte 1-gegen-1-Kämpfe (`F4.1`)
 - **Prinzip**: Strikte **1-gegen-1-Duelle** — es kämpft immer nur ein Gegner gleichzeitig (auch wenn ein Gefährte als Begleiter dabei ist, greift er nicht direkt ins Duell ein, siehe [05-clan-verwaltung-und-ausbildung.md](./05-clan-verwaltung-und-ausbildung.md)).
@@ -50,7 +50,7 @@ Jagd und Kampf bilden das zentrale Risiko-Belohnungs-System außerhalb des Lager
 Alle offenen Fragen dieses Dokuments sind verbindlich geklärt (siehe Tabelle unten):
 - ~~**F4.1 – Konkrete Kampfaktionen**~~ → **Schere-Stein-Papier-Prinzip mit gegnerischen Ansagen** (Telegraphing, z. B. Ausholen → Ausweichen)
 - ~~**F4.2 – Krallenfreier Kampf**~~ → **Dieselbe 1v1-Kampf-UI** inkl. Ansagen, aber **ohne Verletzungsrisiko**
-- ~~**F4.3 – Beutearten & Nährwert**~~ → **Jedes gefangene Beutetier = 1 Beutestück** (Maul-Limit 1–2 Stück)
+- ~~**F4.3 – Beutearten & Nährwert**~~ → **Jedes gefangene Beutetier = 1 Beutestück** (Maul-Limit bis zu 3 Stück)
 - ~~**F4.4 – Windrichtung bei der Jagd**~~ → **Ohne Windrichtung** — Sichtkegel & Geräusch genügen
 
 ---
@@ -61,5 +61,6 @@ Alle offenen Fragen dieses Dokuments sind verbindlich geklärt (siehe Tabelle un
 | --- | --- | --- | --- |
 | F4.1 | 1v1-Kampfprinzip | **Schere-Stein-Papier-Prinzip mit gegnerischen Ansagen (Telegraphing)** unter 3-Treffer-Regel & Energieverbrauch | 2026-12-26 |
 | F4.2 | Krallenfreier Kampf | Nutzt **dieselbe 1v1-Kampf-UI** (inkl. Ansagen), jedoch **ohne Verletzungsrisiko** | 2026-12-26 |
-| F4.3 | Beute-Nährwert | Jedes gefangene Beutetier zählt einheitlich als **1 Beutestück** (Maul-Limit 1–2 Stück) | 2026-12-26 |
+| F4.3 | Beute-Nährwert | Jedes gefangene Beutetier zählt einheitlich als **1 Beutestück** (Maul-Limit bis zu 3 Stück) | 2026-12-27 |
 | F4.4 | Jagd-Sinne | **Sichtkegel & Geräusch** (ohne Windrichtung) | 2026-12-26 |
+| F4.5 | Jagd-Versuche | **Unendlich viele Versuche**, um Beute zu fangen (kein Versuchs-Limit) | 2026-12-27 |

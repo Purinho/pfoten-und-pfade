@@ -6,29 +6,37 @@ const IMPACT_MS: Record<'light' | 'medium' | 'heavy', number> = {
   heavy: 40,
 };
 
-const NOTIFY_PATTERN: Record<'success' | 'warning' | 'error', number[]> = {
+const NOTIFY_PATTERN: Record<'success' | 'warning' | 'error', readonly number[]> = {
   success: [15, 40, 20],
   warning: [25, 50, 25],
   error: [40, 40, 40],
 };
 
-function vibrate(pattern: number | number[]): void {
+function vibrate(pattern: number | readonly number[]): void {
   if (typeof navigator === 'undefined' || typeof navigator.vibrate !== 'function') {
     return;
   }
   try {
-    navigator.vibrate(pattern);
+    navigator.vibrate(typeof pattern === 'number' ? pattern : [...pattern]);
   } catch {
-    // Ignore vibration errors on unsupported browsers
+    // Ignore vibration errors on unsupported browsers or restricted WebViews
   }
 }
 
 export class WebHapticsAdapter implements HapticsAdapter {
   async impact(style: 'light' | 'medium' | 'heavy'): Promise<void> {
-    vibrate(IMPACT_MS[style]);
+    const duration = IMPACT_MS[style];
+    if (duration === undefined) {
+      return;
+    }
+    vibrate(duration);
   }
 
   async notify(type: 'success' | 'warning' | 'error'): Promise<void> {
-    vibrate(NOTIFY_PATTERN[type]);
+    const pattern = NOTIFY_PATTERN[type];
+    if (!pattern) {
+      return;
+    }
+    vibrate(pattern);
   }
 }

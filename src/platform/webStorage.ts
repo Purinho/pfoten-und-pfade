@@ -40,6 +40,7 @@ export class WebStorageAdapter implements StorageAdapter {
   private readonly storage: StorageLike | null;
   private readonly prefix: string;
   private readonly fallback = new MemoryStorageAdapter();
+  private readonly fallbackKeys = new Set<string>();
 
   constructor(storage?: StorageLike | null, prefix: string = DEFAULT_STORAGE_PREFIX) {
     this.prefix = prefix;
@@ -58,8 +59,13 @@ export class WebStorageAdapter implements StorageAdapter {
     return `${this.prefix}${key}`;
   }
 
+  /** True when at least one write fell back to memory because persistent storage threw. */
+  hasFallbackData(): boolean {
+    return this.fallbackKeys.size > 0;
+  }
+
   async getItem(key: string): Promise<string | null> {
-    if (!this.storage) {
+    if (!this.storage || this.fallbackKeys.has(key)) {
       return this.fallback.getItem(key);
     }
     try {
@@ -72,43 +78,48 @@ export class WebStorageAdapter implements StorageAdapter {
   async setItem(key: string, value: string): Promise<void> {
     if (!this.storage) {
       await this.fallback.setItem(key, value);
+      this.fallbackKeys.add(key);
       return;
     }
     try {
       this.storage.setItem(this.fullKey(key), value);
+      this.fallbackKeys.delete(key);
+      await this.fallback.removeItem(key);
     } catch {
       await this.fallback.setItem(key, value);
+      this.fallbackKeys.add(key);
     }
   }
 
   async removeItem(key: string): Promise<void> {
+    this.fallbackKeys.delete(key);
+    await this.fallback.removeItem(key);
     if (!this.storage) {
-      await this.fallback.removeItem(key);
       return;
     }
     try {
       this.storage.removeItem(this.fullKey(key));
     } catch {
-      await this.fallback.removeItem(key);
+      // Ignore removal error on unavailable/locked storage
     }
   }
 
   async listKeys(prefix: string = ''): Promise<string[]> {
-    if (!this.storage) {
-      return this.fallback.listKeys(prefix);
-    }
-    try {
-      const targetPrefix = this.fullKey(prefix);
-      const keys: string[] = [];
-      for (let i = 0; i < this.storage.length; i += 1) {
-        const key = this.storage.key(i);
-        if (key && key.startsWith(targetPrefix)) {
-          keys.push(key.slice(this.prefix.length));
+    const merged = new Set<string>(await this.fallback.listKeys(prefix));
+    if (this.storage) {
+      try {
+        const targetPrefix = this.fullKey(prefix);
+        const len = this.storage.length;
+        for (let i = 0; i < len; i += 1) {
+          const key = this.storage.key(i);
+          if (key && key.startsWith(targetPrefix)) {
+            merged.add(key.slice(this.prefix.length));
+          }
         }
+      } catch {
+        // Return whatever keys are available in fallback memory
       }
-      return keys.sort();
-    } catch {
-      return this.fallback.listKeys(prefix);
     }
+    return Array.from(merged).sort();
   }
 }

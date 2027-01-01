@@ -1,8 +1,22 @@
 import { useEffect, useRef } from 'react';
-import { SceneHost } from '../game/SceneHost';
+import { type HudSnapshot, SceneHost } from '../game/SceneHost';
+import type { AudioAdapter } from '../platform';
 
-export function GameCanvas() {
+interface GameCanvasProps {
+  audio?: AudioAdapter;
+  onHostReady?: (host: SceneHost | null) => void;
+  onHudSnapshot?: (snapshot: HudSnapshot) => void;
+}
+
+export function GameCanvas({ audio, onHostReady, onHudSnapshot }: GameCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const audioRef = useRef(audio);
+  const onHostReadyRef = useRef(onHostReady);
+  const onHudSnapshotRef = useRef(onHudSnapshot);
+
+  audioRef.current = audio;
+  onHostReadyRef.current = onHostReady;
+  onHudSnapshotRef.current = onHudSnapshot;
 
   useEffect(() => {
     const container = containerRef.current;
@@ -10,7 +24,11 @@ export function GameCanvas() {
       return;
     }
 
-    const host = new SceneHost();
+    const host = new SceneHost(audioRef.current);
+    host.onStateChange((snapshot) => {
+      onHudSnapshotRef.current?.(snapshot);
+    });
+    onHostReadyRef.current?.(host);
     void host.init(container);
 
     const observer = new ResizeObserver((entries) => {
@@ -23,9 +41,10 @@ export function GameCanvas() {
 
     return () => {
       observer.disconnect();
+      onHostReadyRef.current?.(null);
       host.destroy();
     };
   }, []);
 
-  return <div ref={containerRef} className="game-canvas-host" />;
+  return <div ref={containerRef} className="game-canvas-host" aria-label="2.5D-Spielwelt Pfoten und Pfade" />;
 }

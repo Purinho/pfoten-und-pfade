@@ -1,4 +1,4 @@
-[← Zurück zur Übersicht](./README.md) | **Status:** Abgeschlossen (Stand: 2026-12-26)
+[← Zurück zur Übersicht](./README.md) | **Status:** Abgeschlossen (Stand: 2026-12-27)
 
 # 01 – Vision, Setting & Plattform
 
@@ -31,7 +31,7 @@
 | --- | --- | --- | --- |
 | **Welt & Biome** | Höhle/Lager + Wald + Flussabschnitt (2.5D-Zonen) | Wiese, Straße, Grenzland, Jahreszeiten & Stürme | Performance-Tuning für Tablet-GPUs |
 | **Mechaniken** | Joystick + Pfoten-Knopf + Ducken-Toggle, Jagen, Schwimmen (nasses Fell), 1v1-Kampf mit Ansagen, 5+1 Kräuter + Geruchsspur | *Run-and-Pause*-Straße, 3-Tage-Patrouillenzyklus, alle Wetterkrisen | Haptisches Feedback (Vibration bei Treffer/Sprung) |
-| **Clan & Kampagne** | 1 Gefährte rekrutierbar, Einstiegs-Aufgaben 1–5 | Bis zu 5 Gefährten (Spezialisierungen & Clan-Aufgaben), 3 Junge + 3 Disziplinen + Mentor-Prüfung, 35 Aufgaben | Offline-Speicher, Backup/Export |
+| **Clan & Kampagne** | 1 Gefährte rekrutierbar, Einstiegs-Aufgaben 1–5 | Bis zu 5 Gefährten (Heilerin als einzige feste Rolle, Gespräche & flexible Clan-Aufgaben), 3 Junge + 3 Disziplinen + Mentor-Prüfung, 36 Aufgaben | Offline-Speicher, Backup/Export |
 | **Speicherung & Build** | Web-Build (`localStorage`), Kreuz-Symbol (3 Clan-Slots) | Google-Flow-Artworks, Natur-SFX | Android-Wrapper (Capacitor) & Native-Storage |
 
 ---

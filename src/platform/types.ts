@@ -15,6 +15,7 @@ export interface AudioAdapter {
   setAmbient(id: string | null): void;
   setMuted(muted: boolean): void;
   isMuted(): boolean;
+  dispose?(): void;
 }
 
 export interface PlatformServices {
