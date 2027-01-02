@@ -1,4 +1,4 @@
-import { Container, Graphics, Text } from 'pixi.js';
+import { Container, Graphics, GraphicsContext, Text } from 'pixi.js';
 import {
   type GridPoint,
   type HerbId,
@@ -107,7 +107,6 @@ export interface RenderedZone {
   currentLayerB: Graphics;
   scentTrail: Graphics;
   interactRing: Graphics;
-  stormOverlay: Graphics;
   herbVisuals: Map<string, HerbVisualRef>;
   preyVisuals: Map<string, PreyVisualRef>;
   predatorVisuals: Map<string, PredatorVisualRef>;
@@ -305,7 +304,11 @@ function createPropContainer(prop: WorldProp, season: Season): Container {
   const container = new Container();
   const pos = gridToIso(prop.col, prop.row);
   container.position.set(pos.x, pos.y);
-  container.zIndex = depthKey(prop.col, prop.row);
+  const isFlatProp =
+    prop.kind === 'moss_bed' || prop.kind === 'prey_pile' || prop.kind === 'fern';
+  container.zIndex = isFlatProp
+    ? depthKey(prop.col, prop.row) - 0.5
+    : depthKey(prop.col, prop.row);
 
   const scale = prop.scale ?? 1;
   const g = new Graphics();
@@ -785,6 +788,7 @@ export function createBorderMarkerSprite(
   col: number,
   row: number,
   isOverdue: boolean,
+  markedToday: boolean = !isOverdue,
 ): BorderMarkerRef {
   const container = new Container();
   const pos = gridToIso(col, row);
@@ -797,7 +801,7 @@ export function createBorderMarkerSprite(
   post.roundRect(-3, -34, 6, 36, 2).fill(0x6b4f34).stroke({ color: 0x3b2b1d, width: 1.3 });
 
   const banner = new Graphics();
-  redrawBorderBanner(banner, isOverdue, ring);
+  redrawBorderBanner(banner, isOverdue, ring, markedToday);
 
   const label = new Text({
     text: labelText,
@@ -823,10 +827,11 @@ export function redrawBorderBanner(
   banner: Graphics,
   isOverdue: boolean,
   ring?: Graphics,
+  markedToday: boolean = !isOverdue,
 ): void {
   banner.clear();
-  const color = isOverdue ? 0xd9733f : 0x7cb05e;
-  const stroke = isOverdue ? 0x6e2b11 : 0x2e4a21;
+  const color = isOverdue ? 0xd95f36 : markedToday ? 0x7cb05e : 0xdba84b;
+  const stroke = isOverdue ? 0x6e2311 : markedToday ? 0x2e4a21 : 0x6e4e18;
   banner
     .poly([2, -32, 20, -26, 2, -20])
     .fill(color)
@@ -836,8 +841,12 @@ export function redrawBorderBanner(
     ring.clear();
     ring
       .ellipse(0, 1, 22, 11)
-      .fill({ color, alpha: isOverdue ? 0.16 : 0.09 })
-      .stroke({ color, width: isOverdue ? 2 : 1.4, alpha: isOverdue ? 0.72 : 0.45 });
+      .fill({ color, alpha: isOverdue ? 0.18 : markedToday ? 0.09 : 0.12 })
+      .stroke({
+        color,
+        width: isOverdue ? 2 : 1.4,
+        alpha: isOverdue ? 0.78 : markedToday ? 0.45 : 0.55,
+      });
   }
 }
 
@@ -947,11 +956,54 @@ export function updateWeatherOverlay(
     overlay.flash.alpha = 0;
     for (const d of overlay.drops) {
       const sway = Math.sin(elapsedSeconds * 1.1 + d.seedX * 12) * 18;
-      const px = (d.seedX * w + sway + elapsedSeconds * 16 * d.drift) % w;
-      const py = (d.seedY * h + elapsedSeconds * 34 * d.speed) % h;
+      const rawX = d.seedX * w + sway + elapsedSeconds * 16 * d.drift;
+      const px = ((rawX % w) + w) % w;
+      const py = (((d.seedY * h + elapsedSeconds * 34 * d.speed) % h) + h) % h;
       d.g.position.set(px, py);
     }
   }
+}
+
+const caveWallContextCache = new Map<boolean, readonly [GraphicsContext, GraphicsContext]>();
+
+function getCaveWallContexts(isWinter: boolean): readonly [GraphicsContext, GraphicsContext] {
+  const cached = caveWallContextCache.get(isWinter);
+  if (cached) return cached;
+
+  const halfW = TILE_WIDTH / 2;
+  const halfH = TILE_HEIGHT / 2;
+  const topShades = isWinter ? [0x8d979c, 0x7f898e] : [0x625d56, 0x58534c];
+
+  const pair = topShades.map((topColor) =>
+    new GraphicsContext()
+      .poly([
+        0, -halfH - CAVE_WALL_HEIGHT,
+        halfW, -CAVE_WALL_HEIGHT,
+        0, halfH - CAVE_WALL_HEIGHT,
+        -halfW, -CAVE_WALL_HEIGHT,
+      ])
+      .fill(topColor)
+      .stroke({ color: 0x2c2824, width: 1, alpha: 0.65 })
+      .poly([
+        -halfW, -CAVE_WALL_HEIGHT,
+        0, halfH - CAVE_WALL_HEIGHT,
+        0, halfH,
+        -halfW, 0,
+      ])
+      .fill(0x45403a)
+      .stroke({ color: 0x26221e, width: 1, alpha: 0.55 })
+      .poly([
+        halfW, -CAVE_WALL_HEIGHT,
+        0, halfH - CAVE_WALL_HEIGHT,
+        0, halfH,
+        halfW, 0,
+      ])
+      .fill(0x35312c)
+      .stroke({ color: 0x1e1b17, width: 1, alpha: 0.55 }),
+  ) as [GraphicsContext, GraphicsContext];
+
+  caveWallContextCache.set(isWinter, pair);
+  return pair;
 }
 
 export function buildZoneScene(
@@ -1025,18 +1077,18 @@ export function buildZoneScene(
           .lineTo(p.x + 12, p.y + 4)
           .stroke({ color: 0xafe0ef, width: 1.3, alpha: 0.42 });
       } else if (kind === 'river_water') {
-        // Directional +col flow streaks split across two staggered layers for smooth scroll without redraws
+        // Directional +col flow streaks split across two staggered layers; kept within tile diamond under drift
         const target = (col + row) % 2 === 0 ? currentLayerA : currentLayerB;
         target
-          .moveTo(p.x - 11, p.y - 5.5)
-          .lineTo(p.x + 7, p.y + 3.5)
-          .stroke({ color: 0xc2ecf7, width: 1.9, alpha: 0.62, cap: 'round' });
+          .moveTo(p.x - 8, p.y - 4)
+          .lineTo(p.x + 5, p.y + 2.5)
+          .stroke({ color: 0xc2ecf7, width: 1.8, alpha: 0.62, cap: 'round' });
         if (hashTile(col, row, 91) > 0.55) {
           target
-            .moveTo(p.x + 2, p.y + 4.5)
-            .lineTo(p.x + 7.5, p.y + 3.5)
-            .lineTo(p.x + 4.5, p.y - 0.5)
-            .stroke({ color: 0xe3f7fc, width: 1.4, alpha: 0.68, join: 'round', cap: 'round' });
+            .moveTo(p.x + 1, p.y + 3.2)
+            .lineTo(p.x + 5.2, p.y + 2.5)
+            .lineTo(p.x + 3.0, p.y - 0.2)
+            .stroke({ color: 0xe3f7fc, width: 1.3, alpha: 0.68, join: 'round', cap: 'round' });
         }
       }
       if (kind === 'road_asphalt' && (col === 12 || col === 17) && row % 2 === 0) {
@@ -1059,6 +1111,7 @@ export function buildZoneScene(
     groundLayer.addChild(denGlow);
   }
 
+  const wallContexts = getCaveWallContexts(season === 'winter');
   for (let row = 0; row < zone.height; row += 1) {
     for (let col = 0; col < zone.width; col += 1) {
       if (zone.tiles[row][col] !== 'cave_wall') {
@@ -1066,40 +1119,8 @@ export function buildZoneScene(
       }
       const p = gridToIso(col, row);
       const shade = hashTile(col, row, 55);
-      const topColor =
-        season === 'winter'
-          ? shade > 0.5 ? 0x8d979c : 0x7f898e
-          : shade > 0.5 ? 0x625d56 : 0x58534c;
-
-      const block = new Graphics();
-      block
-        .poly([
-          p.x, p.y - halfH - CAVE_WALL_HEIGHT,
-          p.x + halfW, p.y - CAVE_WALL_HEIGHT,
-          p.x, p.y + halfH - CAVE_WALL_HEIGHT,
-          p.x - halfW, p.y - CAVE_WALL_HEIGHT,
-        ])
-        .fill(topColor)
-        .stroke({ color: 0x2c2824, width: 1, alpha: 0.65 });
-      block
-        .poly([
-          p.x - halfW, p.y - CAVE_WALL_HEIGHT,
-          p.x, p.y + halfH - CAVE_WALL_HEIGHT,
-          p.x, p.y + halfH,
-          p.x - halfW, p.y,
-        ])
-        .fill(0x45403a)
-        .stroke({ color: 0x26221e, width: 1, alpha: 0.55 });
-      block
-        .poly([
-          p.x + halfW, p.y - CAVE_WALL_HEIGHT,
-          p.x, p.y + halfH - CAVE_WALL_HEIGHT,
-          p.x, p.y + halfH,
-          p.x + halfW, p.y,
-        ])
-        .fill(0x35312c)
-        .stroke({ color: 0x1e1b17, width: 1, alpha: 0.55 });
-
+      const block = new Graphics(shade > 0.5 ? wallContexts[0] : wallContexts[1]);
+      block.position.set(p.x, p.y);
       block.zIndex = depthKey(col, row) - 0.15;
       entityLayer.addChild(block);
     }
@@ -1189,13 +1210,8 @@ export function buildZoneScene(
     entityLayer.addChild(ref.container);
   }
 
-  // Kept for backward compatibility; actual rain/snow renders in screen-space via WeatherOverlayRef
-  const stormOverlay = new Graphics();
-  stormOverlay.visible = false;
-
   root.addChild(groundLayer);
   root.addChild(entityLayer);
-  root.addChild(stormOverlay);
 
   return {
     root,
@@ -1208,7 +1224,6 @@ export function buildZoneScene(
     currentLayerB,
     scentTrail,
     interactRing,
-    stormOverlay,
     herbVisuals,
     preyVisuals,
     predatorVisuals,
@@ -1224,22 +1239,21 @@ export function drawScentTrail(graphics: Graphics, path: readonly GridPoint[]): 
     return;
   }
 
-  const start = gridToIso(path[0].col, path[0].row);
-  graphics.moveTo(start.x, start.y);
-  for (let i = 1; i < path.length; i += 1) {
-    const pt = gridToIso(path[i].col, path[i].row);
-    graphics.lineTo(pt.x, pt.y);
+  const pts = path.map((pt) => gridToIso(pt.col, pt.row));
+
+  graphics.moveTo(pts[0].x, pts[0].y);
+  for (let i = 1; i < pts.length; i += 1) {
+    graphics.lineTo(pts[i].x, pts[i].y);
   }
   graphics.stroke({ color: 0xf4dc76, width: 6, alpha: 0.24, join: 'round', cap: 'round' });
 
-  graphics.moveTo(start.x, start.y);
-  for (let i = 1; i < path.length; i += 1) {
-    const pt = gridToIso(path[i].col, path[i].row);
-    graphics.lineTo(pt.x, pt.y);
+  graphics.moveTo(pts[0].x, pts[0].y);
+  for (let i = 1; i < pts.length; i += 1) {
+    graphics.lineTo(pts[i].x, pts[i].y);
   }
   graphics.stroke({ color: 0xe6c656, width: 2.5, alpha: 0.9, join: 'round', cap: 'round' });
 
-  const end = gridToIso(path[path.length - 1].col, path[path.length - 1].row);
+  const end = pts[pts.length - 1];
   graphics.ellipse(end.x, end.y, 12, 6).stroke({ color: 0xf6df78, width: 2.2, alpha: 0.92 });
 }
 
