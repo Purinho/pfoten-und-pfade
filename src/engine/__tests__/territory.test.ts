@@ -77,5 +77,14 @@ describe('territory patrol and summer-only storms', () => {
     // NaN safety on findNearestBorderPoint
     expect(findNearestBorderPoint(terr, 'meadow', Number.NaN, 9)).toBeNull();
     expect(findNearestBorderPoint(terr, 'meadow', 18, 9, -1)).toBeNull();
+
+    // Empty borderPoints never reports allThreeMarkedToday = true
+    const emptyTerr = { ...terr, borderPoints: [], markedTodayIds: [] };
+    expect(markBorderPoint(emptyTerr, 'meadow_border').allThreeMarkedToday).toBe(false);
+
+    // Float day is floored before % 4 === 0 storm check
+    const floatStorm = advanceTerritoryDay(terr, 'summer', 12.6);
+    expect(floatStorm.territory.isSummerStorm).toBe(true);
+    expect(floatStorm.stormStarted).toBe(true);
   });
 });

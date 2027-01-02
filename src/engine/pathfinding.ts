@@ -207,7 +207,9 @@ export function resolveScentTarget(
       (n) => n.zoneId !== zone.id && n.herbId === herbId && !n.harvested,
     );
     const preferredZone =
-      herbDef.primaryZone !== 'forest' ? herbDef.primaryZone : remoteNode?.zoneId;
+      herbDef.primaryZone !== 'forest'
+        ? herbDef.primaryZone
+        : remoteNode?.zoneId ?? (herbId === 'burdock' ? 'road' : undefined);
 
     if (preferredZone === 'meadow' || preferredZone === 'river' || preferredZone === 'road') {
       const exit = exitForZone(preferredZone);

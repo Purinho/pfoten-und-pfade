@@ -286,10 +286,18 @@ export class WebAudioAdapter implements AudioAdapter {
   }
 
   setMuted(muted: boolean): void {
+    if (
+      this.muted === muted &&
+      !(!muted && this.activeAmbient !== null && !this.ambientSource)
+    ) {
+      return;
+    }
     this.muted = muted;
+    let triedStartAmbient = false;
     if (muted) {
       this.stopAmbientNodes();
     } else if (this.activeAmbient !== null) {
+      triedStartAmbient = true;
       this.startAmbientNodes(this.activeAmbient);
     }
     if (!this.context || this.context.state === 'closed') {
@@ -298,7 +306,12 @@ export class WebAudioAdapter implements AudioAdapter {
     const ctx = this.context;
     if (muted && ctx.state === 'running') {
       safeCallPromise(() => ctx.suspend());
-    } else if (!muted && this.activeAmbient !== null && ctx.state === 'suspended') {
+    } else if (
+      !muted &&
+      this.activeAmbient !== null &&
+      !triedStartAmbient &&
+      ctx.state === 'suspended'
+    ) {
       safeCallPromise(() => ctx.resume());
     }
   }

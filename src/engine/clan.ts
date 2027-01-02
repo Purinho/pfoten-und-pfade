@@ -214,7 +214,8 @@ export function recruitStray(
   if (!stray || stray.isMentor || stray.recruited) {
     return { clan, recruited: null };
   }
-  if (clan.companions.length >= MAX_COMPANIONS) {
+  const recruitedStrayCount = clan.strays.filter((s) => s.recruited).length;
+  if (recruitedStrayCount >= MAX_COMPANIONS) {
     return { clan, recruited: null };
   }
 
@@ -255,12 +256,13 @@ export function assignHealer(clan: ClanState, companionId: string): ClanState {
   if (alreadySoleHealer) {
     return clan;
   }
+  const hasRevive = clan.companions.some((c) => c.hasReviveSkill);
   return {
     ...clan,
     companions: clan.companions.map((c) => ({
       ...c,
       isHealer: c.id === companionId,
-      hasReviveSkill: c.id === companionId ? c.hasReviveSkill : false,
+      hasReviveSkill: c.id === companionId ? hasRevive : false,
     })),
   };
 }

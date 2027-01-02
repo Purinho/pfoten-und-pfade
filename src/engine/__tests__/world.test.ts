@@ -76,6 +76,22 @@ describe('world zones', () => {
     expect(bush).toBeDefined();
     expect(isInCover(camp, bush!.col, bush!.row)).toBe(true);
     expect(isInCover(camp, camp.spawn.col, camp.spawn.row)).toBe(false);
+    // Symmetric cover bounds around an isolated bush (col, row)
+    const isolatedBush = camp.props.find(
+      (p) =>
+        p.providesCover &&
+        camp.props.every(
+          (other) =>
+            other === p ||
+            !other.providesCover ||
+            Math.hypot(other.col - p.col, other.row - p.row) > 2.5,
+        ),
+    );
+    expect(isolatedBush).toBeDefined();
+    expect(isInCover(camp, isolatedBush!.col + 0.9, isolatedBush!.row)).toBe(false);
+    expect(isInCover(camp, isolatedBush!.col - 0.9, isolatedBush!.row)).toBe(false);
+    expect(isInCover(camp, isolatedBush!.col + 1.0, isolatedBush!.row + 1.0)).toBe(false);
+    expect(isInCover(camp, isolatedBush!.col - 1.0, isolatedBush!.row - 1.0)).toBe(false);
 
     const bed = camp.interactables.find((i) => i.kind === 'moss_bed');
     expect(bed).toBeDefined();

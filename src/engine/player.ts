@@ -130,7 +130,8 @@ export function stepPlayer(
   const dt = Number.isFinite(dtSeconds)
     ? Math.max(0, Math.min(dtSeconds, MAX_DT_SECONDS))
     : 0;
-  const delta = screenInputToGridDelta(input);
+  const hasValidPosition = Number.isFinite(state.col) && Number.isFinite(state.row);
+  const delta = hasValidPosition ? screenInputToGridDelta(input) : { col: 0, row: 0 };
   const isMoving = delta.col !== 0 || delta.row !== 0;
 
   const isSwimming = isSwimmableTile(zone, state.col, state.row);

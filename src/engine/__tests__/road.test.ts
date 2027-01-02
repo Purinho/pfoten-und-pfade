@@ -56,5 +56,14 @@ describe('run-and-pause road vehicles', () => {
     const nanPos = stepVehicles(vehicles, road, nanPlayer, 0.05);
     expect(nanPos.hitPlayer).toBe(false);
     expect(nanPos.knockbackPos).toBeNull();
+
+    // Non-finite vehicle row must not hang wrap loop
+    const infVehicles = [
+      { ...vehicles[0], row: Number.POSITIVE_INFINITY },
+      { ...vehicles[1], row: Number.NEGATIVE_INFINITY },
+    ];
+    const infResult = stepVehicles(infVehicles, road, validPlayer, 0.05);
+    expect(infResult.vehicles.length).toBe(2);
+    expect(infResult.hitPlayer).toBe(false);
   });
 });

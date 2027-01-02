@@ -166,4 +166,45 @@ describe('clan companions, healer, kits and dialogue', () => {
     );
     expect(emptyLine).toContain('Nebelpfote:');
   });
+
+  it('transfers hasReviveSkill on healer reassignment and counts only recruited strays against MAX_COMPANIONS', () => {
+    let clan = createInitialClanState();
+    clan = recruitStray(clan, 'stray_nebelpfote').clan;
+    clan = recruitStray(clan, 'stray_birkenschweif').clan;
+    const firstId = clan.companions[0].id;
+    const secondId = clan.companions[1].id;
+
+    clan = assignHealer(clan, firstId);
+    clan = unlockHealerReviveSkill(clan);
+    expect(clan.companions.find((c) => c.id === firstId)?.hasReviveSkill).toBe(true);
+
+    clan = assignHealer(clan, secondId);
+    expect(clan.companions.find((c) => c.id === firstId)?.hasReviveSkill).toBe(false);
+    expect(clan.companions.find((c) => c.id === secondId)?.isHealer).toBe(true);
+    expect(clan.companions.find((c) => c.id === secondId)?.hasReviveSkill).toBe(true);
+
+    // Graduated kits fill companion count to >= 5 without locking out wild strays
+    let mixedClan = createInitialClanState();
+    mixedClan = recruitStray(mixedClan, 'stray_nebelpfote').clan;
+    mixedClan = recruitStray(mixedClan, 'stray_birkenschweif').clan;
+    mixedClan = startKitLitter(mixedClan);
+    mixedClan = {
+      ...mixedClan,
+      kits: mixedClan.kits.map((k) => ({
+        ...k,
+        ageDays: KIT_TRAINING_AGE_DAYS,
+        trainedHunt: true,
+        trainedSwim: true,
+        trainedSpar: true,
+      })),
+    };
+    mixedClan = completeMentorExam(mixedClan, 'kit_1').clan;
+    mixedClan = completeMentorExam(mixedClan, 'kit_2').clan;
+    mixedClan = completeMentorExam(mixedClan, 'kit_3').clan;
+    expect(mixedClan.companions.length).toBe(MAX_COMPANIONS);
+
+    const recruitedWild = recruitStray(mixedClan, 'stray_schilfherz');
+    expect(recruitedWild.recruited).not.toBeNull();
+    expect(recruitedWild.clan.companions.length).toBe(MAX_COMPANIONS + 1);
+  });
 });

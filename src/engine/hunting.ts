@@ -80,7 +80,31 @@ function findWalkableAnchor(zone: ZoneMap, col: number, row: number): GridPoint 
       }
     }
   }
-  return { col: zone.spawn.col + 3, row: zone.spawn.row };
+  const defaultFallback = { col: zone.spawn.col + 3, row: zone.spawn.row };
+  if (isPositionWalkable(zone, defaultFallback.col, defaultFallback.row)) {
+    return defaultFallback;
+  }
+  if (isPositionWalkable(zone, zone.spawn.col, zone.spawn.row)) {
+    return { col: zone.spawn.col, row: zone.spawn.row };
+  }
+  for (let r = 1; r < zone.height - 1; r += 1) {
+    for (let c = 1; c < zone.width - 1; c += 1) {
+      const tile = zone.tiles[r]?.[c];
+      if (
+        tile === 'exit' ||
+        tile === 'water' ||
+        tile === 'river_water' ||
+        tile === 'road_asphalt' ||
+        tile === 'cave_wall'
+      ) {
+        continue;
+      }
+      if (isPositionWalkable(zone, c + 0.5, r + 0.5)) {
+        return { col: c + 0.5, row: r + 0.5 };
+      }
+    }
+  }
+  return { col: zone.spawn.col, row: zone.spawn.row };
 }
 
 function findRespawnAnchor(

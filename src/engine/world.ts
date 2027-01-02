@@ -1189,11 +1189,9 @@ export function isInCover(zone: ZoneMap, col: number, row: number): boolean {
     if (!prop.providesCover) {
       continue;
     }
-    const dc = col - (prop.col + 0.5);
-    const dr = row - (prop.row + 0.5);
-    const dcCenter = col - prop.col;
-    const drCenter = row - prop.row;
-    if (dc * dc + dr * dr <= coverRadiusSq || dcCenter * dcCenter + drCenter * drCenter <= coverRadiusSq) {
+    const dc = col - prop.col;
+    const dr = row - prop.row;
+    if (dc * dc + dr * dr <= coverRadiusSq) {
       return true;
     }
   }

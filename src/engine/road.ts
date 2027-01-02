@@ -83,7 +83,7 @@ export function stepVehicles(
 
   const nextVehicles = vehicles.map((v) => {
     let row = v.row + v.direction * v.speed * dt;
-    if (span > 0) {
+    if (span > 0 && Number.isFinite(row)) {
       while (row > maxRow) row -= span;
       while (row < minRow) row += span;
     }

@@ -154,5 +154,14 @@ describe('player movement and zone transitions', () => {
     expect(Number.isFinite(nanStep.state.col)).toBe(true);
     expect(Number.isFinite(nanStep.state.row)).toBe(true);
     expect(Number.isFinite(nanStep.state.stamina)).toBe(true);
+
+    // NaN player position must not leave isMoving true
+    const nanPosStep = stepPlayer(
+      { ...createInitialPlayerState(road), col: Number.NaN, row: Number.NaN },
+      road,
+      { x: 1, y: 0 },
+      0.05,
+    );
+    expect(nanPosStep.state.isMoving).toBe(false);
   });
 });

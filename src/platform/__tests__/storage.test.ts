@@ -145,6 +145,39 @@ describe('storage adapters', () => {
     expect(await brokenAdapter.getItem('slot:2')).toBeNull();
   });
 
+  it('prevents stale persistent saves from resurrecting when removeItem throws', async () => {
+    const mock = createMockStorage();
+    let failRemove = false;
+    const flakyRemoveStorage: StorageLike = {
+      get length() {
+        return mock.length;
+      },
+      getItem: (key) => mock.getItem(key),
+      setItem: (key, value) => mock.setItem(key, value),
+      removeItem: (key) => {
+        if (failRemove) {
+          throw new Error('SecurityError');
+        }
+        mock.removeItem(key);
+      },
+      key: (index) => mock.key(index),
+    };
+
+    const adapter = new WebStorageAdapter(flakyRemoveStorage);
+    await adapter.setItem('slot:1', '{"day":1}');
+    expect(await adapter.getItem('slot:1')).toBe('{"day":1}');
+
+    failRemove = true;
+    await adapter.removeItem('slot:1');
+    expect(await adapter.getItem('slot:1')).toBeNull();
+    expect(await adapter.listKeys('slot:')).toEqual([]);
+
+    // Re-writing clears the tombstone cleanly
+    await adapter.setItem('slot:1', '{"day":2}');
+    expect(await adapter.getItem('slot:1')).toBe('{"day":2}');
+    expect(await adapter.listKeys('slot:')).toEqual(['slot:1']);
+  });
+
   it('isolates corrupt JSON in one save slot without affecting the other two slots', async () => {
     const adapter = new WebStorageAdapter(createMockStorage());
     const slot1 = createEmptySave(1, 'Moosclan', '2026-12-27T10:00:00.000Z');

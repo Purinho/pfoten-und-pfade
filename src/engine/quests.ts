@@ -108,6 +108,9 @@ const MILESTONE_TRIGGERS = new Set<QuestTrigger>([
   'train_spar',
   'mentor_exam',
   'five_companions',
+  'find_star_herb',
+  'survive_storm',
+  'survive_winter',
 ]);
 
 function refillActiveQuests(

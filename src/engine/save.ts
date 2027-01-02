@@ -6,6 +6,7 @@ export const ACTIVE_SLOT_STORAGE_KEY = 'active_slot';
 
 const VALID_SEASONS: readonly Season[] = ['spring', 'summer', 'autumn', 'winter'];
 const VALID_ZONES: readonly ZoneId[] = ['camp', 'forest', 'river', 'meadow', 'road', 'border'];
+const ISO_TIMESTAMP_REGEX = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
 
 export function getSaveSlotKey(slotId: SaveSlotId): string {
   return `slot_${slotId}`;
@@ -13,6 +14,18 @@ export function getSaveSlotKey(slotId: SaveSlotId): string {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
+function isValidIsoTimestamp(value: unknown): value is string {
+  if (typeof value !== 'string') {
+    return false;
+  }
+  const trimmed = value.trim();
+  return ISO_TIMESTAMP_REGEX.test(trimmed) && Number.isFinite(Date.parse(trimmed));
 }
 
 function isValidSlotId(value: unknown): value is SaveSlotId {
@@ -27,7 +40,10 @@ function isValidZone(value: unknown): value is ZoneId {
   return typeof value === 'string' && VALID_ZONES.includes(value as ZoneId);
 }
 
-function parsePayload(value: unknown): GameSavePayload | undefined {
+function parsePayload(
+  value: unknown,
+  meta: { day: number; season: Season; currentZone: ZoneId },
+): GameSavePayload | undefined {
   if (!isRecord(value)) {
     return undefined;
   }
@@ -42,6 +58,70 @@ function parsePayload(value: unknown): GameSavePayload | undefined {
   ) {
     return undefined;
   }
+
+  // Player validation
+  if (
+    !isValidZone(player.zoneId) ||
+    player.zoneId !== meta.currentZone ||
+    !isFiniteNumber(player.col) ||
+    !isFiniteNumber(player.row) ||
+    !isFiniteNumber(player.stamina) ||
+    !isFiniteNumber(player.maxStamina) ||
+    player.maxStamina <= 0
+  ) {
+    return undefined;
+  }
+
+  // Survival validation
+  if (
+    typeof survival.day !== 'number' ||
+    !Number.isInteger(survival.day) ||
+    survival.day < 1 ||
+    survival.day !== meta.day ||
+    !isValidSeason(survival.season) ||
+    survival.season !== meta.season ||
+    !Array.isArray(survival.conditions) ||
+    !isRecord(survival.herbs)
+  ) {
+    return undefined;
+  }
+  for (const condition of survival.conditions) {
+    if (!isRecord(condition) || !isFiniteNumber(condition.daysUntreated)) {
+      return undefined;
+    }
+  }
+  for (const count of Object.values(survival.herbs)) {
+    if (!isFiniteNumber(count)) {
+      return undefined;
+    }
+  }
+
+  // Clan validation
+  if (
+    !Array.isArray(clan.companions) ||
+    !Array.isArray(clan.kits) ||
+    !Array.isArray(clan.strays)
+  ) {
+    return undefined;
+  }
+
+  // Territory validation
+  if (
+    !Array.isArray(territory.borderPoints) ||
+    !Array.isArray(territory.markedTodayIds)
+  ) {
+    return undefined;
+  }
+
+  // Quests validation
+  if (
+    !Array.isArray(quests.activeIds) ||
+    !Array.isArray(quests.completedIds) ||
+    (quests.achievedTriggers !== undefined && !Array.isArray(quests.achievedTriggers))
+  ) {
+    return undefined;
+  }
+
   return {
     player: player as unknown as GameSavePayload['player'],
     survival: survival as unknown as GameSavePayload['survival'],
@@ -49,7 +129,7 @@ function parsePayload(value: unknown): GameSavePayload | undefined {
     territory: territory as unknown as GameSavePayload['territory'],
     quests: quests as unknown as GameSavePayload['quests'],
     fedStreakDays:
-      typeof fedStreakDays === 'number' && Number.isFinite(fedStreakDays)
+      isFiniteNumber(fedStreakDays)
         ? Math.max(0, Math.floor(fedStreakDays))
         : 0,
     wasWetThisDay: Boolean(wasWetThisDay),
@@ -116,15 +196,18 @@ export function deserializeSave(raw: string): SaveDataV1 | null {
   if (!isValidZone(currentZone)) {
     return null;
   }
-  if (
-    typeof savedAt !== 'string' ||
-    savedAt.trim().length === 0 ||
-    !Number.isFinite(Date.parse(savedAt))
-  ) {
+  if (!isValidIsoTimestamp(savedAt)) {
     return null;
   }
 
-  const parsedPayload = parsePayload(payload);
+  let parsedPayload: GameSavePayload | undefined;
+  if (payload !== undefined) {
+    parsedPayload = parsePayload(payload, { day, season, currentZone });
+    if (!parsedPayload) {
+      return null;
+    }
+  }
+
   const result: SaveDataV1 = {
     version: SAVE_VERSION,
     slotId,

@@ -133,7 +133,13 @@ function findNearestWalkableSpot(
           continue;
         }
         const tile = zone.tiles[row][col];
-        if (tile === 'exit' || tile === 'water' || tile === 'cave_wall') {
+        if (
+          tile === 'exit' ||
+          tile === 'water' ||
+          tile === 'river_water' ||
+          tile === 'road_asphalt' ||
+          tile === 'cave_wall'
+        ) {
           continue;
         }
         const key = `${col},${row}`;

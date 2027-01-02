@@ -137,7 +137,10 @@ export function depositMouthPrey(state: SurvivalState): {
     Number.isFinite(state.campPreyStock) && state.campPreyStock > 0
       ? state.campPreyStock
       : 0;
-  const deposited = state.mouthPrey;
+  const deposited = Math.floor(state.mouthPrey);
+  if (deposited <= 0) {
+    return { state, deposited: 0 };
+  }
   return {
     deposited,
     state: {
@@ -299,7 +302,11 @@ export function advanceDay(
   const escalatedConditions: string[] = [];
   let fatalConditionHit = false;
   nextConditions = nextConditions.map((c) => {
-    const daysUntreated = c.daysUntreated + 1;
+    const currentDays =
+      Number.isFinite(c.daysUntreated) && c.daysUntreated >= 0
+        ? Math.floor(c.daysUntreated)
+        : 0;
+    const daysUntreated = currentDays + 1;
     const severity: 'mild' | 'severe' = daysUntreated >= 3 ? 'severe' : c.severity;
     if (daysUntreated === 3) {
       escalatedConditions.push(c.name);

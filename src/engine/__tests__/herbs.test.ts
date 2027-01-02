@@ -61,4 +61,16 @@ describe('herbs catalog and world nodes', () => {
     expect(findNearestHerbNode(withStar, Number.NaN, 10)).toBeNull();
     expect(findNearestHerbNode(withStar, 10, 10, -1)).toBeNull();
   });
+
+  it('never spawns herb nodes on river_water or road_asphalt tiles', () => {
+    for (const zoneId of ['river', 'road'] as const) {
+      const zone = getZone(zoneId);
+      const nodes = createZoneHerbNodes(zone);
+      for (const node of nodes) {
+        const tile = zone.tiles[Math.floor(node.row)]?.[Math.floor(node.col)];
+        expect(tile).not.toBe('river_water');
+        expect(tile).not.toBe('road_asphalt');
+      }
+    }
+  });
 });

@@ -92,15 +92,17 @@ export class WebStorageAdapter implements StorageAdapter {
   }
 
   async removeItem(key: string): Promise<void> {
-    this.fallbackKeys.delete(key);
     await this.fallback.removeItem(key);
     if (!this.storage) {
+      this.fallbackKeys.delete(key);
       return;
     }
     try {
       this.storage.removeItem(this.fullKey(key));
+      this.fallbackKeys.delete(key);
     } catch {
-      // Ignore removal error on unavailable/locked storage
+      // Keep fallback suppression tombstone so stale persistent data cannot resurrect
+      this.fallbackKeys.add(key);
     }
   }
 
@@ -113,7 +115,10 @@ export class WebStorageAdapter implements StorageAdapter {
         for (let i = 0; i < len; i += 1) {
           const key = this.storage.key(i);
           if (key && key.startsWith(targetPrefix)) {
-            merged.add(key.slice(this.prefix.length));
+            const shortKey = key.slice(this.prefix.length);
+            if (!this.fallbackKeys.has(shortKey)) {
+              merged.add(shortKey);
+            }
           }
         }
       } catch {

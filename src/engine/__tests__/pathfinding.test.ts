@@ -59,5 +59,13 @@ describe('pathfinding and scent trail resolution', () => {
     const remoteBurdock = resolveScentTarget(forest, 'burdock', roadNodes, forest.spawn);
     expect(remoteBurdock?.isCrossZone).toBe(true);
     expect(remoteBurdock?.label).toBe('Zur Straße');
+
+    // When all forest burdock are harvested and only forest nodes were passed, route to road exit
+    const depletedForestNodes = createZoneHerbNodes(forest).map((n) =>
+      n.herbId === 'burdock' ? { ...n, harvested: true } : n,
+    );
+    const fallbackBurdock = resolveScentTarget(forest, 'burdock', depletedForestNodes, forest.spawn);
+    expect(fallbackBurdock?.isCrossZone).toBe(true);
+    expect(fallbackBurdock?.label).toBe('Zur Straße');
   });
 });

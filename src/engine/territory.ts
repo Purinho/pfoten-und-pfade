@@ -67,6 +67,7 @@ export function markBorderPoint(
     return {
       territory,
       allThreeMarkedToday:
+        territory.borderPoints.length > 0 &&
         territory.markedTodayIds.length >= territory.borderPoints.length,
     };
   }
@@ -84,7 +85,9 @@ export function markBorderPoint(
       borderPoints,
       markedTodayIds,
     },
-    allThreeMarkedToday: markedTodayIds.length >= territory.borderPoints.length,
+    allThreeMarkedToday:
+      borderPoints.length > 0 &&
+      markedTodayIds.length >= borderPoints.length,
   };
 }
 
@@ -128,7 +131,7 @@ export function advanceTerritoryDay(
   stormEnded: boolean;
   overdueCount: number;
 } {
-  const safeDay = Number.isFinite(nextDay) ? nextDay : 1;
+  const safeDay = Number.isFinite(nextDay) ? Math.floor(nextDay) : 1;
   const borderPoints = territory.borderPoints.map((bp) => ({
     ...bp,
     daysSinceMarked: bp.daysSinceMarked + 1,

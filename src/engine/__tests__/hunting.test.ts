@@ -197,4 +197,28 @@ describe('hunting and prey simulation', () => {
     attemptPounce(hunter, prey, prey[0].id, 0);
     expect(JSON.stringify(prey)).toBe(snapshot);
   });
+
+  it('keeps prey spawns on walkable non-water, non-road tiles even when spawn+3 is blocked', () => {
+    const forest = getZone('forest');
+    const tiles = forest.tiles.map((row) => [...row]);
+    // Block every interior tile around all default spawn anchors except one safe tile
+    for (let r = 0; r < forest.height; r += 1) {
+      for (let c = 0; c < forest.width; c += 1) {
+        tiles[r][c] = 'cave_wall';
+      }
+    }
+    tiles[15][10] = 'grass';
+    const restrictedForest = {
+      ...forest,
+      tiles,
+      props: [],
+      spawn: { col: 10.5, row: 15.5 },
+    };
+    const prey = createForestPrey(restrictedForest);
+    expect(prey.length).toBeGreaterThan(0);
+    for (const p of prey) {
+      const tile = restrictedForest.tiles[Math.floor(p.row)]?.[Math.floor(p.col)];
+      expect(tile).toBe('grass');
+    }
+  });
 });

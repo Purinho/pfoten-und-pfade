@@ -1,7 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WebAudioAdapter } from '../webAudio';
 
 describe('WebAudioAdapter', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
   it('handles mute/unmute, ambient switching, sfx, and dispose safely without window AudioContext', () => {
     const audio = new WebAudioAdapter();
 
@@ -30,5 +34,36 @@ describe('WebAudioAdapter', () => {
 
     audio.dispose();
     expect(audio.getAmbient()).toBeNull();
+  });
+
+  it('early-returns redundant setMuted calls and calls ctx.resume() only once on unmute', () => {
+    const resume = vi.fn(() => Promise.resolve());
+    const suspend = vi.fn(() => Promise.resolve());
+    const close = vi.fn(() => Promise.resolve());
+
+    class MockAudioContext {
+      state: AudioContextState = 'suspended';
+      resume = resume;
+      suspend = suspend;
+      close = close;
+    }
+
+    vi.stubGlobal('window', { AudioContext: MockAudioContext });
+    const audio = new WebAudioAdapter();
+    audio.setAmbient('forest');
+    expect(resume).toHaveBeenCalledTimes(1);
+
+    // Muting while running suspends once; redundant mute is ignored
+    audio.setMuted(true);
+    audio.setMuted(true);
+    expect(audio.isMuted()).toBe(true);
+
+    // Unmuting while suspended calls resume() once (not twice synchronously)
+    resume.mockClear();
+    audio.setMuted(false);
+    expect(resume).toHaveBeenCalledTimes(1);
+
+    audio.dispose();
+    expect(close).toHaveBeenCalledTimes(1);
   });
 });

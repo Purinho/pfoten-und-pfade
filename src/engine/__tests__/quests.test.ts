@@ -86,4 +86,24 @@ describe('36-quest campaign tracker', () => {
     }
     expect(state.completedIds).toContain(16);
   });
+
+  it('retroactively completes survive_storm, find_star_herb, and survive_winter fired early', () => {
+    let state = createInitialQuestState();
+    state = advanceQuestsByTrigger(state, 'survive_storm').state;
+    state = advanceQuestsByTrigger(state, 'find_star_herb').state;
+    state = advanceQuestsByTrigger(state, 'survive_winter').state;
+
+    // Still strictly linear in Chapter I
+    expect(state.activeIds).toEqual([1]);
+
+    for (let i = 0; i < 40; i += 1) {
+      const next = getActiveQuests(state)[0];
+      if (!next) break;
+      state = advanceQuestsByTrigger(state, next.trigger).state;
+    }
+    expect(state.completedIds).toContain(22);
+    expect(state.completedIds).toContain(23);
+    expect(state.completedIds).toContain(34);
+    expect(state.completedIds.length).toBe(36);
+  });
 });

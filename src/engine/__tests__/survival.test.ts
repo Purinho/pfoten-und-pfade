@@ -88,4 +88,32 @@ describe('survival and day cycle', () => {
     expect(afterDead.summary.isGameOver).toBe(true);
     expect(afterDead.summary.preyConsumed).toBe(0);
   });
+
+  it('floors fractional mouthPrey and guards non-finite condition daysUntreated', () => {
+    const frac = { ...createInitialSurvivalState(), mouthPrey: 2.8, campPreyStock: 1 };
+    const dep = depositMouthPrey(frac);
+    expect(dep.deposited).toBe(2);
+    expect(dep.state.campPreyStock).toBe(3);
+    expect(dep.state.mouthPrey).toBe(0);
+
+    const subOne = depositMouthPrey({ ...createInitialSurvivalState(), mouthPrey: 0.7 });
+    expect(subOne.deposited).toBe(0);
+
+    const poisoned = {
+      ...createInitialSurvivalState(),
+      conditions: [
+        {
+          id: 'cond_scratch_1',
+          kind: 'scratch' as const,
+          name: 'Kratzer',
+          cureHerbId: 'sorrel' as const,
+          daysUntreated: Number.NaN,
+          severity: 'mild' as const,
+        },
+      ],
+    };
+    const next = advanceDay(poisoned);
+    expect(next.state.conditions[0].daysUntreated).toBe(1);
+    expect(Number.isFinite(next.state.conditions[0].daysUntreated)).toBe(true);
+  });
 });
