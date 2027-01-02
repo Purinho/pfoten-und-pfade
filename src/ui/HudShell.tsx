@@ -21,7 +21,9 @@ import { DaySummaryModal } from './DaySummaryModal';
 import { HerbBookModal } from './HerbBookModal';
 import { Minimap } from './Minimap';
 import { QuestLogModal } from './QuestLogModal';
+import { SafeImage, useImageAvailability } from './SafeImage';
 import { VirtualJoystick } from './VirtualJoystick';
+import { useModalFocus } from './useModalFocus';
 
 interface HudShellProps {
   platform: PlatformServices;
@@ -32,6 +34,8 @@ interface HudShellProps {
   herbBookOpen: boolean;
   clanOpen: boolean;
   questsOpen: boolean;
+  anyOverlayOpen?: boolean;
+  zoneResetKey?: number;
   onToggleMenu: () => void;
   onToggleHerbBook: () => void;
   onToggleClan: () => void;
@@ -62,32 +66,70 @@ interface HudShellProps {
 }
 
 export function HudShell(props: HudShellProps) {
-  const { platform, snapshot, activeSlot, saveSlots, menuOpen, herbBookOpen, clanOpen, questsOpen } =
-    props;
+  const {
+    platform,
+    snapshot,
+    activeSlot,
+    saveSlots,
+    menuOpen,
+    herbBookOpen,
+    clanOpen,
+    questsOpen,
+    zoneResetKey = 0,
+  } = props;
+  const overlayOpen =
+    props.anyOverlayOpen ??
+    Boolean(
+      snapshot.activeCombat ||
+        snapshot.daySummary ||
+        menuOpen ||
+        herbBookOpen ||
+        clanOpen ||
+        questsOpen,
+    );
   const [muted, setMuted] = useState<boolean>(() => platform.audio.isMuted());
   const [confirmRestart, setConfirmRestart] = useState(false);
+  const [confirmDeleteSlot, setConfirmDeleteSlot] = useState<SaveSlotId | null>(null);
   const [editingSlot, setEditingSlot] = useState<SaveSlotId | null>(null);
   const [draftClanName, setDraftClanName] = useState('');
   const [zoneBannerVisible, setZoneBannerVisible] = useState(false);
   const prevZoneRef = useRef<string>(snapshot.zoneId);
+  const prevZoneResetKeyRef = useRef<number>(zoneResetKey);
+  const suppressToastUntilRef = useRef<number>(0);
+  const menuDialogRef = useRef<HTMLElement | null>(null);
   const menuContinueRef = useRef<HTMLButtonElement | null>(null);
   const zoneBannerUrl = getZoneArtworkUrl(snapshot.zoneId);
+  const zoneBanner = useImageAvailability(zoneBannerUrl);
+
+  useModalFocus(menuDialogRef, menuOpen, menuContinueRef);
 
   useEffect(() => {
-    if (menuOpen) {
-      menuContinueRef.current?.focus();
-    } else {
+    if (!menuOpen) {
       setConfirmRestart(false);
+      setConfirmDeleteSlot(null);
       setEditingSlot(null);
       setDraftClanName('');
     }
   }, [menuOpen]);
 
   useEffect(() => {
+    if (zoneResetKey !== prevZoneResetKeyRef.current) {
+      prevZoneResetKeyRef.current = zoneResetKey;
+      prevZoneRef.current = snapshot.zoneId;
+      suppressToastUntilRef.current = Date.now() + 600;
+      setZoneBannerVisible(false);
+    }
+  }, [zoneResetKey, snapshot.zoneId]);
+
+  useEffect(() => {
     if (prevZoneRef.current === snapshot.zoneId) {
       return;
     }
     prevZoneRef.current = snapshot.zoneId;
+    if (Date.now() < suppressToastUntilRef.current) {
+      setZoneBannerVisible(false);
+      return;
+    }
     setZoneBannerVisible(true);
     const timer = window.setTimeout(() => {
       setZoneBannerVisible(false);
@@ -132,7 +174,7 @@ export function HudShell(props: HudShellProps) {
 
   return (
     <div className={`hud-overlay ${isStorm ? 'hud-overlay--storm' : ''}`}>
-      <header className="hud-top-bar">
+      <header className="hud-top-bar" inert={overlayOpen}>
         <div className={`hud-badge ${isStorm ? 'hud-badge--storm' : ''}`}>
           <h1 className="hud-title">{snapshot.zoneName}</h1>
           <p className="hud-subtitle">
@@ -191,10 +233,11 @@ export function HudShell(props: HudShellProps) {
             <button
               type="button"
               className="hud-quest-pill"
+              aria-expanded={questsOpen}
               aria-label={`Aktive Aufgabe ${topQuest.id}: ${topQuest.title}. ${snapshot.activeQuests.length} aktiv, ${snapshot.completedQuestCount} von ${snapshot.totalQuestCount} gelöst.`}
               onClick={props.onToggleQuests}
             >
-              <span>
+              <span className="hud-quest-title">
                 Aufgabe #{String(topQuest.id).padStart(2, '0')}: {topQuest.title}
               </span>
               {extraQuestCount > 0 && (
@@ -208,10 +251,11 @@ export function HudShell(props: HudShellProps) {
             <button
               type="button"
               className="hud-quest-pill"
+              aria-expanded={questsOpen}
               aria-label={`Aufgaben-Buch öffnen (${snapshot.completedQuestCount} von ${snapshot.totalQuestCount} gelöst)`}
               onClick={props.onToggleQuests}
             >
-              <span>Naturbuch: Alle {snapshot.totalQuestCount} gelöst!</span>
+              <span className="hud-quest-title">Naturbuch: Alle {snapshot.totalQuestCount} gelöst!</span>
             </button>
           )}
           {snapshot.inCover && snapshot.isCrouching && (
@@ -250,7 +294,7 @@ export function HudShell(props: HudShellProps) {
               type="button"
               className="hud-button"
               aria-pressed={muted}
-              aria-label={muted ? 'Ton einschalten' : 'Ton stummschalten'}
+              aria-label="Ton stummschalten"
               onClick={handleToggleMute}
             >
               {muted ? 'Ton: Aus' : 'Ton: An'}
@@ -268,9 +312,9 @@ export function HudShell(props: HudShellProps) {
         </div>
       </header>
 
-      <footer className="hud-bottom-bar">
+      <footer className="hud-bottom-bar" inert={overlayOpen}>
         <div className="hud-joystick-slot">
-          <VirtualJoystick onChange={props.onJoystickChange} />
+          <VirtualJoystick onChange={props.onJoystickChange} disabled={overlayOpen} />
         </div>
 
         <div className="hud-right-controls">
@@ -353,9 +397,7 @@ export function HudShell(props: HudShellProps) {
 
       {zoneBannerVisible && !menuOpen && !snapshot.activeCombat && !snapshot.daySummary && (
         <div className="zone-transition-toast" role="status" aria-live="polite">
-          {zoneBannerUrl && (
-            <img className="zone-transition-thumb" src={zoneBannerUrl} alt="" />
-          )}
+          <SafeImage className="zone-transition-thumb" src={zoneBannerUrl} alt="" />
           <div className="zone-transition-text">
             <span className="zone-transition-kicker">Gebiet betreten</span>
             <strong>{snapshot.zoneName}</strong>
@@ -366,15 +408,22 @@ export function HudShell(props: HudShellProps) {
       {menuOpen && (
         <div className="modal-backdrop" role="presentation" onClick={props.onToggleMenu}>
           <section
+            ref={menuDialogRef}
+            tabIndex={-1}
             className="modal-card menu-modal-card"
             role="dialog"
             aria-modal="true"
             aria-labelledby="menu-modal-title"
             onClick={(e) => e.stopPropagation()}
           >
-            {zoneBannerUrl && (
+            {zoneBanner.isAvailable && zoneBannerUrl && (
               <div className="menu-zone-banner">
-                <img src={zoneBannerUrl} alt={snapshot.zoneName} />
+                <img
+                  src={zoneBannerUrl}
+                  alt={snapshot.zoneName}
+                  decoding="async"
+                  onError={zoneBanner.handleError}
+                />
               </div>
             )}
             <header className="modal-header">
@@ -443,13 +492,17 @@ export function HudShell(props: HudShellProps) {
                       key={slotId}
                       className={`save-slot-card ${isActive ? 'save-slot-card--active' : ''}`}
                     >
-                      {thumbUrl ? (
-                        <img className="save-slot-thumb" src={thumbUrl} alt="" loading="lazy" />
-                      ) : (
-                        <div className="save-slot-thumb save-slot-thumb--empty" aria-hidden="true">
-                          {slotId}
-                        </div>
-                      )}
+                      <SafeImage
+                        className="save-slot-thumb"
+                        src={thumbUrl}
+                        alt=""
+                        loading="lazy"
+                        fallback={
+                          <div className="save-slot-thumb save-slot-thumb--empty" aria-hidden="true">
+                            {slotId}
+                          </div>
+                        }
+                      />
                       <div className="save-slot-meta">
                         {editingSlot === slotId ? (
                           <form
@@ -472,6 +525,8 @@ export function HudShell(props: HudShellProps) {
                               onKeyDown={(e) => {
                                 e.stopPropagation();
                                 if (e.key === 'Escape') {
+                                  e.preventDefault();
+                                  e.nativeEvent.stopImmediatePropagation();
                                   setEditingSlot(null);
                                   setDraftClanName('');
                                 }
@@ -504,42 +559,69 @@ export function HudShell(props: HudShellProps) {
                         </span>
                       </div>
                       <div className="save-slot-actions">
-                        {(isActive || Boolean(data)) && editingSlot !== slotId && (
-                          <button
-                            type="button"
-                            className="task-chip save-slot-rename-btn"
-                            aria-label={`Clan ${slotId} umbenennen`}
-                            title="Clan umbenennen"
-                            onClick={() => {
-                              setEditingSlot(slotId);
-                              setDraftClanName(data?.clanName ?? `Clan ${slotId}`);
-                            }}
-                          >
-                            ✎
-                          </button>
-                        )}
-                        {isActive ? (
-                          <button type="button" className="task-chip" onClick={props.onSaveNow}>
-                            Speichern
-                          </button>
+                        {confirmDeleteSlot === slotId && data ? (
+                          <>
+                            <button
+                              type="button"
+                              className="task-chip save-slot-confirm-delete-btn"
+                              aria-label={`Slot ${slotId} endgültig löschen`}
+                              onClick={() => {
+                                setConfirmDeleteSlot(null);
+                                props.onDeleteSlot(slotId);
+                              }}
+                            >
+                              Löschen
+                            </button>
+                            <button
+                              type="button"
+                              className="task-chip"
+                              aria-label="Löschen abbrechen"
+                              onClick={() => setConfirmDeleteSlot(null)}
+                            >
+                              Abbrechen
+                            </button>
+                          </>
                         ) : (
-                          <button
-                            type="button"
-                            className="task-chip"
-                            onClick={() => props.onSelectSlot(slotId)}
-                          >
-                            {data ? 'Laden' : 'Starten'}
-                          </button>
-                        )}
-                        {data && (
-                          <button
-                            type="button"
-                            className="task-chip save-slot-delete-btn"
-                            aria-label={`Slot ${slotId} löschen`}
-                            onClick={() => props.onDeleteSlot(slotId)}
-                          >
-                            ×
-                          </button>
+                          <>
+                            {(isActive || Boolean(data)) && editingSlot !== slotId && (
+                              <button
+                                type="button"
+                                className="task-chip save-slot-rename-btn"
+                                aria-label={`Clan ${slotId} umbenennen`}
+                                title="Clan umbenennen"
+                                onClick={() => {
+                                  setConfirmDeleteSlot(null);
+                                  setEditingSlot(slotId);
+                                  setDraftClanName(data?.clanName ?? `Clan ${slotId}`);
+                                }}
+                              >
+                                ✎
+                              </button>
+                            )}
+                            {isActive ? (
+                              <button type="button" className="task-chip" onClick={props.onSaveNow}>
+                                Speichern
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                className="task-chip"
+                                onClick={() => props.onSelectSlot(slotId)}
+                              >
+                                {data ? 'Laden' : 'Starten'}
+                              </button>
+                            )}
+                            {data && (
+                              <button
+                                type="button"
+                                className="task-chip save-slot-delete-btn"
+                                aria-label={`Slot ${slotId} löschen`}
+                                onClick={() => setConfirmDeleteSlot(slotId)}
+                              >
+                                ×
+                              </button>
+                            )}
+                          </>
                         )}
                       </div>
                     </article>
@@ -549,7 +631,7 @@ export function HudShell(props: HudShellProps) {
             </section>
 
             <p className="menu-keys-hint">
-              Tastatur (Desktop/Test): WASD/Pfeile · Shift/C: Ducken · Space/E: Pfote · H: Heilzeile · K: Clan · Q: Aufgaben · Esc: Menü
+              Tastatur (Desktop/Test): WASD/Pfeile · Shift/C: Ducken · Space/E: Pfote · H/B: Heilzeile · K: Clan · Q: Aufgaben · 1–4: Kampf · Esc: Menü
             </p>
 
             <footer className="menu-modal-footer">

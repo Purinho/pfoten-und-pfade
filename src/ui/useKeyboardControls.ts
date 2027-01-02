@@ -26,6 +26,13 @@ function isEditableTarget(target: EventTarget | null): boolean {
   );
 }
 
+function isButtonTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) {
+    return false;
+  }
+  return Boolean(target.closest('button, [role="button"]'));
+}
+
 export function useKeyboardControls({
   host,
   movementBlocked = false,
@@ -71,16 +78,16 @@ export function useKeyboardControls({
       }
       const key = e.key.toLowerCase();
 
+      if (isEditableTarget(e.target)) {
+        return;
+      }
+
       // Escape always delegates to the app (closes topmost modal or toggles menu)
       if (key === 'escape') {
         if (!e.repeat) {
           e.preventDefault();
           onToggleMenu();
         }
-        return;
-      }
-
-      if (isEditableTarget(e.target)) {
         return;
       }
 
@@ -113,6 +120,10 @@ export function useKeyboardControls({
       if (key === ' ' || key === 'e') {
         if (movementBlocked) {
           // Let native button activation work when a modal/button has focus
+          return;
+        }
+        if (key === ' ' && isButtonTarget(e.target)) {
+          // Let Space activate the focused HUD button instead of triggering Paw
           return;
         }
         if (key === ' ') {

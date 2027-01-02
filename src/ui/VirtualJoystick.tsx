@@ -3,12 +3,14 @@ import type { InputVector } from '../engine';
 
 interface VirtualJoystickProps {
   onChange: (vec: InputVector) => void;
+  disabled?: boolean;
 }
 
 const OUTER_RADIUS = 58;
 const MAX_TRAVEL = 38;
+const DEADZONE = 0.08;
 
-export function VirtualJoystick({ onChange }: VirtualJoystickProps) {
+export function VirtualJoystick({ onChange, disabled = false }: VirtualJoystickProps) {
   const baseRef = useRef<HTMLDivElement | null>(null);
   const pointerIdRef = useRef<number | null>(null);
   const onChangeRef = useRef(onChange);
@@ -43,11 +45,34 @@ export function VirtualJoystick({ onChange }: VirtualJoystickProps) {
     const ny = dist > 0 ? dy / dist : 0;
 
     setKnobOffset({ x: nx * clamped, y: ny * clamped });
-    onChangeRef.current({
-      x: (nx * clamped) / MAX_TRAVEL,
-      y: (ny * clamped) / MAX_TRAVEL,
-    });
+    const normMag = clamped / MAX_TRAVEL;
+    if (normMag < DEADZONE) {
+      onChangeRef.current({ x: 0, y: 0 });
+    } else {
+      onChangeRef.current({
+        x: (nx * clamped) / MAX_TRAVEL,
+        y: (ny * clamped) / MAX_TRAVEL,
+      });
+    }
   }, []);
+
+  useEffect(() => {
+    if (!disabled) {
+      return;
+    }
+    const activePointerId = pointerIdRef.current;
+    const base = baseRef.current;
+    if (activePointerId !== null && base) {
+      try {
+        if (base.hasPointerCapture(activePointerId)) {
+          base.releasePointerCapture(activePointerId);
+        }
+      } catch {
+        // Pointer capture may already have been released.
+      }
+    }
+    resetStick();
+  }, [disabled, resetStick]);
 
   useEffect(() => {
     const handleVisibilityChange = () => {
@@ -68,6 +93,9 @@ export function VirtualJoystick({ onChange }: VirtualJoystickProps) {
   }, [resetStick]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (disabled) {
+      return;
+    }
     if (e.pointerType === 'mouse' && e.button !== 0) {
       return;
     }
@@ -86,7 +114,7 @@ export function VirtualJoystick({ onChange }: VirtualJoystickProps) {
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (pointerIdRef.current !== e.pointerId) {
+    if (disabled || pointerIdRef.current !== e.pointerId) {
       return;
     }
     updateFromClientPos(e.clientX, e.clientY);
@@ -109,9 +137,10 @@ export function VirtualJoystick({ onChange }: VirtualJoystickProps) {
   return (
     <div
       ref={baseRef}
-      className={`joystick-base ${active ? 'joystick-base--active' : ''}`}
+      className={`joystick-base ${active ? 'joystick-base--active' : ''} ${disabled ? 'joystick-base--disabled' : ''}`}
       role="group"
       aria-label="Virtueller Joystick zum Bewegen"
+      aria-disabled={disabled || undefined}
       style={{ width: OUTER_RADIUS * 2, height: OUTER_RADIUS * 2 }}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}

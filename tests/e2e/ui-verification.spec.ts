@@ -60,6 +60,13 @@ test('UI verification flow: artworks, modals, save/reload, and HUD controls', as
   await expect(slot1.locator('.save-slot-thumb')).toBeVisible();
 
   await slot1.getByRole('button', { name: 'Clan 1 umbenennen' }).click();
+  const nameInput = slot1.getByRole('textbox', { name: 'Clan-Name' });
+  await expect(nameInput).toBeVisible();
+  await nameInput.press('Escape');
+  await expect(nameInput).toBeHidden();
+  await expect(menuDialog).toBeVisible();
+
+  await slot1.getByRole('button', { name: 'Clan 1 umbenennen' }).click();
   await slot1.getByRole('textbox', { name: 'Clan-Name' }).fill('Moosclan');
   await slot1.getByRole('button', { name: 'OK' }).click();
   await expect(slot1).toContainText('Moosclan');
@@ -84,4 +91,69 @@ test('UI verification flow: artworks, modals, save/reload, and HUD controls', as
   await assertNoLayoutIssues(page, 'hud-controls');
 
   guard.assertClean('end-of-flow');
+});
+
+test('Save slot lifecycle: switch slots and two-step active slot delete stays deleted after reload', async ({
+  page,
+}) => {
+  const guard = trackRuntimeErrors(page);
+
+  await page.addInitScript(() => {
+    if (!window.sessionStorage.getItem('e2e_slot_cleared')) {
+      window.localStorage.clear();
+      window.sessionStorage.setItem('e2e_slot_cleared', '1');
+    }
+  });
+
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Höhle & Lager' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Kreuz-Menü öffnen' }).click();
+  const menuDialog = page.getByRole('dialog', { name: /Kreuz-Menü/i });
+  await expect(menuDialog).toBeVisible();
+
+  // Save and rename slot 1
+  await menuDialog.getByRole('button', { name: 'Jetzt speichern' }).click();
+  const slot1 = menuDialog.locator('.save-slot-card').nth(0);
+  const slot2 = menuDialog.locator('.save-slot-card').nth(1);
+  await slot1.getByRole('button', { name: 'Clan 1 umbenennen' }).click();
+  await slot1.getByRole('textbox', { name: 'Clan-Name' }).fill('Moosclan');
+  await slot1.getByRole('button', { name: 'OK' }).click();
+  await expect(slot1).toContainText('Moosclan · Aktiv');
+
+  // Switch to empty slot 2 and back to slot 1
+  await slot2.getByRole('button', { name: 'Starten' }).click();
+  await expect(menuDialog).toBeHidden();
+  await page.getByRole('button', { name: 'Kreuz-Menü öffnen' }).click();
+  await expect(menuDialog).toBeVisible();
+  await expect(slot2).toContainText('Slot 2 · Aktiv');
+  await expect(slot1).toContainText('Moosclan');
+  await expect(slot1).not.toContainText('Aktiv');
+
+  await slot1.getByRole('button', { name: 'Laden' }).click();
+  await expect(menuDialog).toBeHidden();
+  await page.getByRole('button', { name: 'Kreuz-Menü öffnen' }).click();
+  await expect(menuDialog).toBeVisible();
+  await expect(slot1).toContainText('Moosclan · Aktiv');
+
+  // Two-step delete confirmation: cancel first, then confirm
+  await slot1.getByRole('button', { name: 'Slot 1 löschen' }).click();
+  await expect(slot1.getByRole('button', { name: 'Slot 1 endgültig löschen' })).toBeVisible();
+  await slot1.getByRole('button', { name: 'Löschen abbrechen' }).click();
+  await expect(slot1).toContainText('Moosclan · Aktiv');
+
+  await slot1.getByRole('button', { name: 'Slot 1 löschen' }).click();
+  await slot1.getByRole('button', { name: 'Slot 1 endgültig löschen' }).click();
+  await expect(slot1).toContainText('Leerer Slot');
+  await assertNoLayoutIssues(page, 'menu-after-active-delete');
+
+  // Reload and verify deleted active slot was NOT resurrected
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Höhle & Lager' })).toBeVisible();
+  await page.getByRole('button', { name: 'Kreuz-Menü öffnen' }).click();
+  await expect(menuDialog).toBeVisible();
+  await expect(menuDialog.locator('.save-slot-card').nth(0)).toContainText('Leerer Slot');
+  await assertNoLayoutIssues(page, 'menu-after-delete-reload');
+
+  guard.assertClean('end-of-slot-lifecycle');
 });
