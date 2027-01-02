@@ -28,6 +28,8 @@ import {
   MAX_COMPANIONS,
   PATROL_CYCLE_DAYS,
   QUEST_CATALOG,
+  TILE_HEIGHT,
+  TILE_WIDTH,
   addCondition,
   advanceDay,
   advanceQuestsByTrigger,
@@ -45,6 +47,7 @@ import {
   createRoadVehicles,
   createZoneHerbNodes,
   createZonePredators,
+  depthKey,
   depositMouthPrey,
   dryOffAtCamp,
   findGridPath,
@@ -154,7 +157,54 @@ const CAMP_COMPANION_SPOTS = [
   { col: 8.5, row: 14 },
   { col: 13.5, row: 11.5 },
   { col: 12.8, row: 14.2 },
+  { col: 15.8, row: 13.8 },
+  { col: 10.6, row: 15.5 },
+  { col: 17.5, row: 12.2 },
 ];
+
+function thinHerbsForWinter(nodes: HerbNode[]): HerbNode[] {
+  const seenCount = new Map<HerbId, number>();
+  return nodes.filter((node) => {
+    if (node.herbId === 'star_herb') return true;
+    const count = seenCount.get(node.herbId) ?? 0;
+    seenCount.set(node.herbId, count + 1);
+    return count === 0 || count % 2 === 0;
+  });
+}
+
+function findOverduePredatorSpot(zone: ZoneMap): { col: number; row: number } {
+  const anchorCol = 11;
+  const anchorRow = 20;
+  for (let r = 0; r <= 5; r += 1) {
+    for (let dr = -r; dr <= r; dr += 1) {
+      for (let dc = -r; dc <= r; dc += 1) {
+        const c = anchorCol + dc;
+        const rr = anchorRow + dr;
+        if (c < 2 || rr < 2 || c >= zone.width - 2 || rr >= zone.height - 2) continue;
+        const tile = zone.tiles[rr]?.[c];
+        if (
+          !tile ||
+          tile === 'exit' ||
+          tile === 'water' ||
+          tile === 'river_water' ||
+          tile === 'road_asphalt' ||
+          tile === 'cave_wall'
+        ) {
+          continue;
+        }
+        const candCol = c + 0.5;
+        const candRow = rr + 0.5;
+        if (
+          Math.hypot(candCol - zone.spawn.col, candRow - zone.spawn.row) >= 5 &&
+          isPositionWalkable(zone, candCol, candRow)
+        ) {
+          return { col: candCol, row: candRow };
+        }
+      }
+    }
+  }
+  return { col: 20.5, row: 10.5 };
+}
 
 function getDevicePixelRatioSafe(): number {
   if (typeof window === 'undefined') {
@@ -203,9 +253,11 @@ export class SceneHost {
   private followerCol = 10;
   private followerRow = 12;
   private followerFacingX = 1;
+  private activeFollowerId: string | null = null;
   private elapsedSeconds = 0;
   private lungeTimer = 0;
   private roadHitCooldown = 0;
+  private pendingOverduePredators = 0;
   private fedStreakDays = 0;
   private wasWetThisDay = false;
   private stealthBypassedToday = false;
@@ -219,7 +271,34 @@ export class SceneHost {
   private feedbackTimer = 0;
 
   private stateListener: ((snapshot: HudSnapshot) => void) | null = null;
-  private lastSnapshotKey = '';
+  private snapCache = {
+    valid: false,
+    zoneId: '' as ZoneId | '',
+    day: -1,
+    season: '' as Season | '',
+    campPreyStock: -1,
+    mouthPrey: -1,
+    wetFur: false,
+    condsRef: null as SurvivalState['conditions'] | null,
+    herbsRef: null as SurvivalState['herbs'] | null,
+    trackedHerbId: null as HerbId | null,
+    roundedX: -1,
+    roundedY: -1,
+    isCrouching: false,
+    isSwimming: false,
+    isSprinting: false,
+    inCover: false,
+    roundedStamina: -1,
+    nearestInteractable: null as Interactable | null,
+    pawKind: '' as PawActionKind | '',
+    pawLabel: '',
+    feedbackMessage: null as string | null,
+    combatRef: null as CombatState | null,
+    daySummaryDay: 0,
+    clanRef: null as ClanState | null,
+    terrRef: null as TerritoryState | null,
+    questRef: null as QuestState | null,
+  };
 
   private destroyed = false;
   private initialized = false;
@@ -269,11 +348,13 @@ export class SceneHost {
     this.wasWetThisDay = Boolean(cloned.wasWetThisDay);
     this.stealthBypassedToday = Boolean(cloned.stealthBypassedToday);
     this.roadHitCooldown = 0;
+    this.pendingOverduePredators = 0;
     this.lungeTimer = 0;
     this.feedbackTimer = 0;
     this.feedbackMessage = null;
     this.activeCombat = null;
     this.daySummary = null;
+    this.joystickInput = { x: 0, y: 0 };
 
     const targetZone = getZone(zoneId);
     this.activeZone = targetZone;
@@ -306,23 +387,55 @@ export class SceneHost {
   }
 
   private resetWorldEntities(): void {
+    const isWinter = this.survivalState.season === 'winter';
+    const forestZone = getZone('forest');
+    const rawForestHerbs = createZoneHerbNodes(forestZone);
+    const rawRiverHerbs = createZoneHerbNodes(getZone('river'), {
+      includeStarHerb: this.territoryState.stormSurvivedCount > 0,
+    });
+    const rawMeadowHerbs = createZoneHerbNodes(getZone('meadow'));
+    const rawRoadHerbs = createZoneHerbNodes(getZone('road'));
+
     this.zoneHerbs = {
       camp: [],
-      forest: createZoneHerbNodes(getZone('forest')),
-      river: createZoneHerbNodes(getZone('river'), {
-        includeStarHerb: this.territoryState.stormSurvivedCount > 0,
-      }),
-      meadow: createZoneHerbNodes(getZone('meadow')),
-      road: createZoneHerbNodes(getZone('road')),
+      forest: isWinter ? thinHerbsForWinter(rawForestHerbs) : rawForestHerbs,
+      river: isWinter ? thinHerbsForWinter(rawRiverHerbs) : rawRiverHerbs,
+      meadow: isWinter ? thinHerbsForWinter(rawMeadowHerbs) : rawMeadowHerbs,
+      road: isWinter ? thinHerbsForWinter(rawRoadHerbs) : rawRoadHerbs,
     };
+
+    const forestPredators = createZonePredators(forestZone);
+    if (this.pendingOverduePredators > 0) {
+      const extraSpot = findOverduePredatorSpot(forestZone);
+      forestPredators.push({
+        id: 'forest_overdue_fox_1',
+        kind: 'fox',
+        name: 'Revierfuchs',
+        zoneId: 'forest',
+        col: extraSpot.col,
+        row: extraSpot.row,
+        homeCol: extraSpot.col,
+        homeRow: extraSpot.row,
+        facingX: -1,
+        defeatedToday: false,
+        aggroCooldown: 0,
+      });
+      this.pendingOverduePredators = 0;
+    }
+
     this.zonePredators = {
       camp: [],
-      forest: createZonePredators(getZone('forest')),
+      forest: forestPredators,
       river: [],
       meadow: createZonePredators(getZone('meadow')),
       road: createZonePredators(getZone('road')),
     };
-    this.forestPrey = createForestPrey(getZone('forest'));
+
+    const rawPrey = createForestPrey(forestZone);
+    // Keep at least 2 mice + 1 bird in winter so food stays scarce but never soft-locks
+    this.forestPrey = isWinter
+      ? rawPrey.filter((p) => p.id !== 'prey_mouse_3' && p.id !== 'prey_bird_2')
+      : rawPrey;
     this.roadVehicles = createRoadVehicles();
   }
 
@@ -340,10 +453,89 @@ export class SceneHost {
     return 'none';
   }
 
+  private applyQuestRewards(newlyCompleted: readonly QuestDefinition[]): void {
+    if (newlyCompleted.length === 0) return;
+
+    let campPreyDelta = 0;
+    let herbsUpdated = false;
+    const nextHerbs = { ...this.survivalState.herbs };
+    let upgradesUpdated = false;
+    const nextUpgrades = { ...this.clanState.campUpgrades };
+
+    for (const q of newlyCompleted) {
+      switch (q.id) {
+        case 1:
+          if (nextUpgrades.mossBedLevel < 1) {
+            nextUpgrades.mossBedLevel = 1;
+            upgradesUpdated = true;
+          }
+          break;
+        case 2:
+          campPreyDelta += 1;
+          break;
+        case 17:
+          nextHerbs.sorrel = (nextHerbs.sorrel ?? 0) + 2;
+          herbsUpdated = true;
+          break;
+        case 18:
+          if (nextUpgrades.herbStoreLevel < 1) {
+            nextUpgrades.herbStoreLevel = 1;
+            upgradesUpdated = true;
+          }
+          break;
+        case 19:
+          nextHerbs.horsetail = (nextHerbs.horsetail ?? 0) + 2;
+          herbsUpdated = true;
+          break;
+        case 21:
+          if (nextUpgrades.herbStoreLevel < 2) {
+            nextUpgrades.herbStoreLevel = 2;
+            upgradesUpdated = true;
+          }
+          break;
+        case 22:
+          if (nextUpgrades.mossBedLevel < 2) {
+            nextUpgrades.mossBedLevel = 2;
+            upgradesUpdated = true;
+          }
+          break;
+        case 25:
+          if (nextUpgrades.preyPileLevel < 2) {
+            nextUpgrades.preyPileLevel = 2;
+            upgradesUpdated = true;
+          }
+          break;
+        case 33:
+          if (nextUpgrades.preyPileLevel < 3) {
+            nextUpgrades.preyPileLevel = 3;
+            upgradesUpdated = true;
+          }
+          break;
+      }
+    }
+
+    if (campPreyDelta > 0 || herbsUpdated) {
+      this.survivalState = {
+        ...this.survivalState,
+        campPreyStock: this.survivalState.campPreyStock + campPreyDelta,
+        herbs: herbsUpdated ? nextHerbs : this.survivalState.herbs,
+      };
+    }
+    if (upgradesUpdated) {
+      this.clanState = {
+        ...this.clanState,
+        campUpgrades: nextUpgrades,
+      };
+    }
+  }
+
   private fireQuest(trigger: QuestTrigger): void {
     const res = advanceQuestsByTrigger(this.questState, trigger);
-    if (res.newlyCompleted.length > 0) {
+    if (res.state !== this.questState) {
       this.questState = res.state;
+    }
+    if (res.newlyCompleted.length > 0) {
+      this.applyQuestRewards(res.newlyCompleted);
       const q = res.newlyCompleted[0];
       this.setFeedback(`Aufgabe gelöst: ${q.title} (${q.reward})`);
     }
@@ -353,8 +545,11 @@ export class SceneHost {
       this.questState.completedIds.length >= QUEST_CATALOG.length - 1
     ) {
       const finalRes = advanceQuestsByTrigger(this.questState, 'full_camp');
-      if (finalRes.newlyCompleted.length > 0) {
+      if (finalRes.state !== this.questState) {
         this.questState = finalRes.state;
+      }
+      if (finalRes.newlyCompleted.length > 0) {
+        this.applyQuestRewards(finalRes.newlyCompleted);
         const fq = finalRes.newlyCompleted[0];
         this.setFeedback(`Aufgabe gelöst: ${fq.title} (${fq.reward})`);
       }
@@ -405,6 +600,10 @@ export class SceneHost {
     container.appendChild(app.canvas);
     this.initialized = true;
 
+    if (this.width !== initialWidth || this.height !== initialHeight) {
+      app.renderer.resize(this.width, this.height, getDevicePixelRatioSafe());
+    }
+
     const world = new Container();
     this.world = world;
     app.stage.addChild(world);
@@ -433,7 +632,14 @@ export class SceneHost {
     }
   }
 
-  private populateZoneNpcsAndBorders(rendered: RenderedZone, zone: ZoneMap): void {
+  private populateZoneNpcsAndBorders(
+    rendered: RenderedZone,
+    zone: ZoneMap,
+    options?: { rebuildBorders?: boolean; resetFollowerPos?: boolean },
+  ): void {
+    const rebuildBorders = options?.rebuildBorders ?? false;
+    const resetFollowerPos = options?.resetFollowerPos ?? false;
+
     // Clear existing dynamic NPC visuals and previous follower sprite (prevents ghost leaks)
     this.destroyFollowerVisual();
 
@@ -443,11 +649,13 @@ export class SceneHost {
     }
     rendered.npcVisuals.clear();
 
-    for (const ref of rendered.borderVisuals.values()) {
-      ref.container.removeFromParent();
-      ref.container.destroy({ children: true });
+    if (rebuildBorders) {
+      for (const ref of rendered.borderVisuals.values()) {
+        ref.container.removeFromParent();
+        ref.container.destroy({ children: true });
+      }
+      rendered.borderVisuals.clear();
     }
-    rendered.borderVisuals.clear();
 
     // Camp companions & kits
     if (zone.id === 'camp') {
@@ -494,23 +702,45 @@ export class SceneHost {
       rendered.entityLayer.addChild(ref.container);
     }
 
-    // 3 fixed border markers
-    for (const bp of this.territoryState.borderPoints) {
-      if (bp.zoneId !== zone.id) continue;
-      const isOverdue =
-        bp.daysSinceMarked >= PATROL_CYCLE_DAYS ||
-        !this.territoryState.markedTodayIds.includes(bp.id);
-      const ref = createBorderMarkerSprite(bp.id, bp.label, bp.col, bp.row, isOverdue);
-      rendered.borderVisuals.set(bp.id, ref);
-      rendered.entityLayer.addChild(ref.container);
+    // 3 fixed border markers (only built on zone mount / territory reset)
+    if (rebuildBorders) {
+      for (const bp of this.territoryState.borderPoints) {
+        if (bp.zoneId !== zone.id) continue;
+        const isOverdue = bp.daysSinceMarked >= PATROL_CYCLE_DAYS;
+        const markedToday = this.territoryState.markedTodayIds.includes(bp.id);
+        const ref = createBorderMarkerSprite(
+          bp.id,
+          bp.label,
+          bp.col,
+          bp.row,
+          isOverdue,
+          markedToday,
+        );
+        rendered.borderVisuals.set(bp.id, ref);
+        rendered.entityLayer.addChild(ref.container);
+      }
     }
 
     // Active follower cat walks beside player in all zones
     const follower = this.getActiveFollower();
     if (follower) {
-      this.followerCol = this.playerState.col - 1.1;
-      this.followerRow = this.playerState.row + 0.6;
-      this.followerFacingX = this.playerState.facingX >= 0 ? 1 : -1;
+      const keepPos =
+        !resetFollowerPos &&
+        this.activeFollowerId === follower.id &&
+        isPositionWalkable(zone, this.followerCol, this.followerRow);
+      if (!keepPos) {
+        const spawnCol = this.playerState.col - 1.1;
+        const spawnRow = this.playerState.row + 0.6;
+        if (isPositionWalkable(zone, spawnCol, spawnRow)) {
+          this.followerCol = spawnCol;
+          this.followerRow = spawnRow;
+        } else {
+          this.followerCol = this.playerState.col;
+          this.followerRow = this.playerState.row;
+        }
+        this.followerFacingX = this.playerState.facingX >= 0 ? 1 : -1;
+      }
+      this.activeFollowerId = follower.id;
       const ref = createNpcCatSprite(
         `follower_${follower.id}`,
         follower.name,
@@ -522,6 +752,8 @@ export class SceneHost {
       );
       this.followerVisual = ref;
       rendered.entityLayer.addChild(ref.container);
+    } else {
+      this.activeFollowerId = null;
     }
   }
 
@@ -562,7 +794,10 @@ export class SceneHost {
     this.renderedZone = rendered;
     this.world.addChild(rendered.root);
     rendered.entityLayer.addChild(this.playerVisual.root);
-    this.populateZoneNpcsAndBorders(rendered, zone);
+    this.populateZoneNpcsAndBorders(rendered, zone, {
+      rebuildBorders: true,
+      resetFollowerPos: true,
+    });
 
     this.nearestInteractable = findNearestInteractable(
       zone,
@@ -673,10 +908,34 @@ export class SceneHost {
   private updateCameraScaleAndPosition(lerpFactor: number): void {
     if (!this.world) return;
     const targetIso = gridToIso(this.playerState.col, this.playerState.row);
-    this.cameraX += (targetIso.x - this.cameraX) * lerpFactor;
-    this.cameraY += (targetIso.y - this.cameraY) * lerpFactor;
-
     const scale = this.getWorldScale();
+    const halfViewW = this.width / (2 * scale);
+    const halfViewH = this.height / (2 * scale);
+    const pad = 120;
+
+    const minWorldX = -(this.activeZone.height - 1) * (TILE_WIDTH / 2);
+    const maxWorldX = (this.activeZone.width - 1) * (TILE_WIDTH / 2);
+    const minWorldY = 0;
+    const maxWorldY = (this.activeZone.width + this.activeZone.height - 2) * (TILE_HEIGHT / 2);
+
+    const minCamX = minWorldX + halfViewW - pad;
+    const maxCamX = maxWorldX - halfViewW + pad;
+    const clampedTargetX =
+      minCamX <= maxCamX
+        ? Math.max(minCamX, Math.min(maxCamX, targetIso.x))
+        : (minWorldX + maxWorldX) / 2;
+
+    const offsetY = 24 / scale;
+    const minCamY = minWorldY + halfViewH - pad + offsetY;
+    const maxCamY = maxWorldY - halfViewH + pad + offsetY;
+    const clampedTargetY =
+      minCamY <= maxCamY
+        ? Math.max(minCamY, Math.min(maxCamY, targetIso.y))
+        : (minWorldY + maxWorldY) / 2 + offsetY;
+
+    this.cameraX += (clampedTargetX - this.cameraX) * lerpFactor;
+    this.cameraY += (clampedTargetY - this.cameraY) * lerpFactor;
+
     this.world.scale.set(scale);
     this.world.position.set(
       this.width / 2 - this.cameraX * scale,
@@ -695,16 +954,20 @@ export class SceneHost {
       }
     }
 
-    // Camp companion nearby for dialogue
+    // Camp companion nearby for dialogue (pick nearest within radius)
     this.nearestCampCompanion = null;
     if (this.activeZone.id === 'camp') {
-      this.clanState.companions.forEach((c, idx) => {
-        if (this.nearestCampCompanion || c.isFollowing) return;
+      let bestDist = Number.POSITIVE_INFINITY;
+      for (let idx = 0; idx < this.clanState.companions.length; idx += 1) {
+        const c = this.clanState.companions[idx];
+        if (c.isFollowing) continue;
         const spot = CAMP_COMPANION_SPOTS[idx % CAMP_COMPANION_SPOTS.length];
-        if (Math.hypot(this.playerState.col - spot.col, this.playerState.row - spot.row) <= 1.65) {
+        const dist = Math.hypot(this.playerState.col - spot.col, this.playerState.row - spot.row);
+        if (dist <= 1.65 && dist < bestDist) {
+          bestDist = dist;
           this.nearestCampCompanion = c;
         }
-      });
+      }
     }
 
     this.nearestBorderPoint = findNearestBorderPoint(
@@ -775,14 +1038,18 @@ export class SceneHost {
       herbs: mergedHerbs,
     };
 
+    const activeKits = this.clanState.kits.filter((k) => !k.graduated).length;
+    const clanFoodNeed = 1 + this.clanState.companions.length + activeKits;
     const { state: nextSurvival, summary } = advanceDay(survivalBefore, {
       exhausted,
       hasHealer,
       hasHealerReviveSkill,
+      clanFoodNeed,
     });
     this.survivalState = nextSurvival;
     this.daySummary = summary;
     this.activeCombat = null;
+    this.joystickInput = { x: 0, y: 0 };
     this.stealthBypassedToday = false;
     this.roadHitCooldown = 0;
 
@@ -810,6 +1077,7 @@ export class SceneHost {
     if (terrRes.stormEnded) {
       this.fireQuest('survive_storm');
     }
+    this.pendingOverduePredators = terrRes.overdueCount > 0 ? 1 : 0;
 
     this.resetWorldEntities();
 
@@ -908,28 +1176,41 @@ export class SceneHost {
       }
     }
 
-    // Smooth follower cat movement with facing & gentle bob
+    // Smooth follower cat movement with walkability, depth & refresh-rate independence
     if (this.followerVisual) {
       const targetCol = this.playerState.col - 1.05;
       const targetRow = this.playerState.row + 0.55;
       const prevIso = gridToIso(this.followerCol, this.followerRow);
-      this.followerCol += (targetCol - this.followerCol) * Math.min(1, dt * 4.5);
-      this.followerRow += (targetRow - this.followerRow) * Math.min(1, dt * 4.5);
+      const followLerp = 1 - Math.exp(-4.5 * dt);
+      const nextCol = this.followerCol + (targetCol - this.followerCol) * followLerp;
+      const nextRow = this.followerRow + (targetRow - this.followerRow) * followLerp;
+      if (isPositionWalkable(this.activeZone, nextCol, nextRow)) {
+        this.followerCol = nextCol;
+        this.followerRow = nextRow;
+      } else {
+        if (isPositionWalkable(this.activeZone, nextCol, this.followerRow)) {
+          this.followerCol = nextCol;
+        }
+        if (isPositionWalkable(this.activeZone, this.followerCol, nextRow)) {
+          this.followerRow = nextRow;
+        }
+      }
       const fp = gridToIso(this.followerCol, this.followerRow);
       const moveIsoX = fp.x - prevIso.x;
-      const moveDist = Math.hypot(moveIsoX, fp.y - prevIso.y);
-      if (Math.abs(moveIsoX) > 0.15) {
+      const speedX = dt > 0 ? Math.abs(moveIsoX) / dt : 0;
+      const moveSpeed = dt > 0 ? Math.hypot(moveIsoX, fp.y - prevIso.y) / dt : 0;
+      if (speedX > 9) {
         this.followerFacingX = moveIsoX < 0 ? -1 : 1;
       }
+      const isFollowerMoving = moveSpeed > 12;
       this.followerVisual.container.position.set(fp.x, fp.y);
-      this.followerVisual.container.zIndex = this.followerCol + this.followerRow;
+      this.followerVisual.container.zIndex = depthKey(this.followerCol, this.followerRow) + 0.008;
       this.followerVisual.bodyGroup.scale.x = this.followerFacingX;
-      this.followerVisual.bodyGroup.position.y =
-        moveDist > 0.2
-          ? -Math.abs(Math.sin(this.elapsedSeconds * 10)) * 2.4
-          : Math.sin(this.elapsedSeconds * 2.1) * 0.5;
+      this.followerVisual.bodyGroup.position.y = isFollowerMoving
+        ? -Math.abs(Math.sin(this.elapsedSeconds * 10)) * 2.4
+        : Math.sin(this.elapsedSeconds * 2.1) * 0.5;
       this.followerVisual.tail.rotation =
-        Math.sin(this.elapsedSeconds * (moveDist > 0.2 ? 7.5 : 2.6)) * 0.14;
+        Math.sin(this.elapsedSeconds * (isFollowerMoving ? 7.5 : 2.6)) * 0.14;
     }
 
     // Idle tail sway for camp/stray NPCs (zero geometry redraw)
@@ -952,6 +1233,7 @@ export class SceneHost {
       this.nearestPounceTarget = null;
     }
 
+    let forceSnapshot = false;
     if (this.roadHitCooldown > 0) {
       this.roadHitCooldown = Math.max(0, this.roadHitCooldown - dt);
     }
@@ -961,17 +1243,28 @@ export class SceneHost {
       updateVehicleVisuals(this.renderedZone, this.roadVehicles);
       if (roadRes.hitPlayer && this.roadHitCooldown <= 0) {
         this.roadHitCooldown = 2.0;
-        this.survivalState = addCondition(this.survivalState, 'bleeding');
-        if (roadRes.knockbackPos) {
+        this.survivalState = addCondition(
+          addCondition(this.survivalState, 'bleeding'),
+          'pain',
+        );
+        const kb = roadRes.knockbackPos;
+        if (kb && isPositionWalkable(this.activeZone, kb.col, kb.row)) {
           this.playerState = {
             ...this.playerState,
-            col: roadRes.knockbackPos.col,
-            row: roadRes.knockbackPos.row,
+            col: kb.col,
+            row: kb.row,
+            stamina: Math.max(15, this.playerState.stamina - 30),
+          };
+        } else {
+          this.playerState = {
+            ...this.playerState,
             stamina: Math.max(15, this.playerState.stamina - 30),
           };
         }
-        this.setFeedback('Von einem Fahrzeug gestreift! Blutung — suche Schachtelhalm.');
-        this.emitSnapshot(true);
+        this.setFeedback(
+          'Von einem Fahrzeug gestreift! Blutung & Schmerzen — Schachtelhalm / Weidenrinde.',
+        );
+        forceSnapshot = true;
       }
     }
 
@@ -987,6 +1280,7 @@ export class SceneHost {
       this.zonePredators[this.activeZone.id] = predRes.predators;
       updatePredatorVisuals(this.renderedZone, predRes.predators, this.elapsedSeconds);
       if (predRes.engagedPredator) {
+        this.joystickInput = { x: 0, y: 0 };
         this.activeCombat = startCombat(
           predRes.engagedPredator,
           this.playerState.stamina,
@@ -1026,9 +1320,10 @@ export class SceneHost {
     const lungeProgress = this.lungeTimer > 0 ? this.lungeTimer / 0.24 : 0;
     updatePlayerCatVisual(this.playerVisual, this.playerState, this.elapsedSeconds, lungeProgress);
 
+    const bushLerp = 1 - Math.exp(-8 * dt);
     for (const bush of this.renderedZone.coverBushes) {
       const dist = Math.hypot(this.playerState.col - bush.col, this.playerState.row - bush.row);
-      bush.container.alpha += ((dist < 1.15 ? 0.56 : 1) - bush.container.alpha) * Math.min(1, dt * 8);
+      bush.container.alpha += ((dist < 1.15 ? 0.56 : 1) - bush.container.alpha) * bushLerp;
     }
     for (const ref of this.renderedZone.herbVisuals.values()) {
       if (!ref.container.visible) continue;
@@ -1043,12 +1338,12 @@ export class SceneHost {
     for (const marker of this.renderedZone.exitMarkers) marker.alpha = pulse;
     this.renderedZone.waterOverlay.alpha = 0.68 + Math.sin(this.elapsedSeconds * 2.6) * 0.22;
 
-    // Smooth downstream river current drift along +col iso axis (no per-frame redraws)
+    // Smooth downstream river current drift along +col iso axis (kept within tile diamonds)
     if (this.activeZone.id === 'river') {
       const phaseA = (this.elapsedSeconds * 0.72) % 1;
       const phaseB = (phaseA + 0.5) % 1;
-      const driftA = (phaseA - 0.5) * 14;
-      const driftB = (phaseB - 0.5) * 14;
+      const driftA = (phaseA - 0.5) * 9;
+      const driftB = (phaseB - 0.5) * 9;
       this.renderedZone.currentLayerA.position.set(driftA, driftA * 0.5);
       this.renderedZone.currentLayerA.alpha = Math.sin(phaseA * Math.PI) * 0.9;
       this.renderedZone.currentLayerB.position.set(driftB, driftB * 0.5);
@@ -1056,25 +1351,35 @@ export class SceneHost {
     }
 
     const ring = this.renderedZone.interactRing;
-    const ringTarget =
+    let ringTarget: { col: number; row: number } | null =
       this.nearestPounceTarget ??
       this.nearestStray ??
       this.nearestBorderPoint ??
       this.nearestHerbNode ??
-      this.nearestInteractable;
+      null;
+    if (!ringTarget && this.nearestCampCompanion) {
+      const idx = this.clanState.companions.indexOf(this.nearestCampCompanion);
+      if (idx >= 0) {
+        ringTarget = CAMP_COMPANION_SPOTS[idx % CAMP_COMPANION_SPOTS.length];
+      }
+    }
+    if (!ringTarget) {
+      ringTarget = this.nearestInteractable;
+    }
     if (ringTarget && !this.playerState.isSwimming) {
       const pos = gridToIso(ringTarget.col, ringTarget.row);
+      const ringWave = Math.sin(this.elapsedSeconds * 4.5);
       ring.visible = true;
       ring.position.set(pos.x, pos.y);
-      ring.scale.set(0.96 + Math.sin(this.elapsedSeconds * 4.5) * 0.06);
-      ring.alpha = 0.65 + Math.sin(this.elapsedSeconds * 4.5) * 0.25;
+      ring.scale.set(0.96 + ringWave * 0.06);
+      ring.alpha = 0.65 + ringWave * 0.25;
     } else {
       ring.visible = false;
     }
 
     this.refreshScentTrail(false);
-    this.updateCameraScaleAndPosition(Math.min(1, dt * 8.5));
-    this.emitSnapshot(false);
+    this.updateCameraScaleAndPosition(1 - Math.exp(-8.5 * dt));
+    this.emitSnapshot(forceSnapshot);
   };
 
   private performZoneExit(exitId: string): string | null {
@@ -1124,47 +1429,67 @@ export class SceneHost {
     const roundedY = Math.round(normY * 100) / 100;
     const roundedStamina = Math.round(this.playerState.stamina);
     const paw = this.computePawAction();
-    const herbsKey = Object.values(this.survivalState.herbs).join(',');
-    const condKey = this.survivalState.conditions
-      .map((c) => `${c.id}:${c.daysUntreated}:${c.severity}`)
-      .join(',');
-    const combatKey = this.activeCombat
-      ? `${this.activeCombat.predatorId}:${this.activeCombat.round}:${this.activeCombat.status}`
-      : '';
-    const unrecruitedStrays = this.clanState.strays.filter((s) => !s.recruited).length;
-    const clanKey = `${this.clanState.mentorMet ? 1 : 0}:${unrecruitedStrays}:${this.clanState.companions.length}:${this.clanState.companions.map((c) => `${c.id}${c.isHealer ? 'H' : ''}${c.hasReviveSkill ? 'R' : ''}${c.isFollowing ? 'F' : ''}${c.injured ? 'I' : ''}${c.dailyTask}`).join(',')}:${this.clanState.kits.map((k) => `${k.ageDays}${k.trainedHunt}${k.trainedSwim}${k.trainedSpar}${k.graduated}`).join(',')}`;
-    const terrKey = `${this.territoryState.isSummerStorm ? 1 : 0}:${this.territoryState.markedTodayIds.join(',')}:${this.territoryState.borderPoints.map((b) => b.daysSinceMarked).join(',')}`;
-    const questKey = `${this.questState.completedIds.length}:${this.questState.activeIds.join(',')}`;
+    const daySummaryDay = this.daySummary ? this.daySummary.completedDay : 0;
+    const c = this.snapCache;
 
-    const key = [
-      this.activeZone.id,
-      this.survivalState.day,
-      this.survivalState.season,
-      this.survivalState.campPreyStock,
-      this.survivalState.mouthPrey,
-      this.survivalState.wetFur ? 1 : 0,
-      condKey,
-      herbsKey,
-      this.survivalState.trackedHerbId ?? '',
-      roundedX,
-      roundedY,
-      this.playerState.isCrouching ? 1 : 0,
-      this.playerState.isSwimming ? 1 : 0,
-      this.playerState.isSprinting ? 1 : 0,
-      this.playerState.inCover ? 1 : 0,
-      roundedStamina,
-      paw.kind,
-      paw.label,
-      this.feedbackMessage ?? '',
-      combatKey,
-      this.daySummary ? this.daySummary.completedDay : 0,
-      clanKey,
-      terrKey,
-      questKey,
-    ].join('|');
+    if (
+      !force &&
+      c.valid &&
+      c.zoneId === this.activeZone.id &&
+      c.day === this.survivalState.day &&
+      c.season === this.survivalState.season &&
+      c.campPreyStock === this.survivalState.campPreyStock &&
+      c.mouthPrey === this.survivalState.mouthPrey &&
+      c.wetFur === this.survivalState.wetFur &&
+      c.condsRef === this.survivalState.conditions &&
+      c.herbsRef === this.survivalState.herbs &&
+      c.trackedHerbId === this.survivalState.trackedHerbId &&
+      c.roundedX === roundedX &&
+      c.roundedY === roundedY &&
+      c.isCrouching === this.playerState.isCrouching &&
+      c.isSwimming === this.playerState.isSwimming &&
+      c.isSprinting === this.playerState.isSprinting &&
+      c.inCover === this.playerState.inCover &&
+      c.roundedStamina === roundedStamina &&
+      c.nearestInteractable === this.nearestInteractable &&
+      c.pawKind === paw.kind &&
+      c.pawLabel === paw.label &&
+      c.feedbackMessage === this.feedbackMessage &&
+      c.combatRef === this.activeCombat &&
+      c.daySummaryDay === daySummaryDay &&
+      c.clanRef === this.clanState &&
+      c.terrRef === this.territoryState &&
+      c.questRef === this.questState
+    ) {
+      return;
+    }
 
-    if (!force && key === this.lastSnapshotKey) return;
-    this.lastSnapshotKey = key;
+    c.valid = true;
+    c.zoneId = this.activeZone.id;
+    c.day = this.survivalState.day;
+    c.season = this.survivalState.season;
+    c.campPreyStock = this.survivalState.campPreyStock;
+    c.mouthPrey = this.survivalState.mouthPrey;
+    c.wetFur = this.survivalState.wetFur;
+    c.condsRef = this.survivalState.conditions;
+    c.herbsRef = this.survivalState.herbs;
+    c.trackedHerbId = this.survivalState.trackedHerbId;
+    c.roundedX = roundedX;
+    c.roundedY = roundedY;
+    c.isCrouching = this.playerState.isCrouching;
+    c.isSwimming = this.playerState.isSwimming;
+    c.isSprinting = this.playerState.isSprinting;
+    c.inCover = this.playerState.inCover;
+    c.roundedStamina = roundedStamina;
+    c.nearestInteractable = this.nearestInteractable;
+    c.pawKind = paw.kind;
+    c.pawLabel = paw.label;
+    c.feedbackMessage = this.feedbackMessage;
+    c.combatRef = this.activeCombat;
+    c.daySummaryDay = daySummaryDay;
+    c.clanRef = this.clanState;
+    c.terrRef = this.territoryState;
+    c.questRef = this.questState;
 
     this.stateListener({
       zoneId: this.activeZone.id,
@@ -1294,6 +1619,7 @@ export class SceneHost {
   startKitSparring(kitId: string): void {
     const kit = this.clanState.kits.find((k) => k.id === kitId);
     if (!kit || kit.graduated) return;
+    this.joystickInput = { x: 0, y: 0 };
     this.activeCombat = startSparringCombat(
       kit.id,
       kit.name,
@@ -1456,9 +1782,11 @@ export class SceneHost {
     this.wasWetThisDay = false;
     this.stealthBypassedToday = false;
     this.roadHitCooldown = 0;
+    this.pendingOverduePredators = 0;
     this.lungeTimer = 0;
     this.feedbackTimer = 0;
     this.feedbackMessage = null;
+    this.joystickInput = { x: 0, y: 0 };
     this.resetWorldEntities();
     const camp = getZone('camp');
     this.playerState = createInitialPlayerState(camp);
@@ -1592,7 +1920,7 @@ export class SceneHost {
       this.territoryState = res.territory;
       this.audio?.playSfx('border');
       const ref = this.renderedZone?.borderVisuals.get(bp.id);
-      if (ref) redrawBorderBanner(ref.banner, false, ref.ring);
+      if (ref) redrawBorderBanner(ref.banner, false, ref.ring, true);
       if (res.allThreeMarkedToday) {
         this.fireQuest('complete_patrol');
         this.fireQuest('safe_borders');
