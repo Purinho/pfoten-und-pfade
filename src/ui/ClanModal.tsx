@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useRef } from 'react';
 import { getCatArtworkUrl } from '../data/artworks';
 import {
   type ClanState,
@@ -7,6 +7,8 @@ import {
   KIT_TRAINING_AGE_DAYS,
   MAX_COMPANIONS,
 } from '../engine';
+import { SafeImage } from './SafeImage';
+import { useModalFocus } from './useModalFocus';
 
 interface ClanModalProps {
   clan: ClanState;
@@ -39,6 +41,7 @@ export function ClanModal({
   onMentorExam,
   onClose,
 }: ClanModalProps) {
+  const dialogRef = useRef<HTMLElement | null>(null);
   const closeBtnRef = useRef<HTMLButtonElement | null>(null);
   const healer = clan.companions.find((c) => c.isHealer);
   const recruitedCount = clan.companions.filter((c) => !c.id.startsWith('comp_grad_')).length;
@@ -48,13 +51,13 @@ export function ClanModal({
       ? `${recruitedCount}/${MAX_COMPANIONS} Gefährten + ${graduatedCount} ausgebildet`
       : `${clan.companions.length}/${MAX_COMPANIONS} Gefährten`;
 
-  useEffect(() => {
-    closeBtnRef.current?.focus();
-  }, []);
+  useModalFocus(dialogRef, true, closeBtnRef);
 
   return (
     <div className="modal-backdrop" role="presentation" onClick={onClose}>
       <section
+        ref={dialogRef}
+        tabIndex={-1}
         className="modal-card clan-card"
         role="dialog"
         aria-modal="true"
@@ -93,14 +96,12 @@ export function ClanModal({
                 <article key={comp.id} className="clan-row">
                   <div className="clan-row-top">
                     <div className="clan-name-group">
-                      {portraitUrl && (
-                        <img
-                          className="clan-portrait-img"
-                          src={portraitUrl}
-                          alt=""
-                          loading="lazy"
-                        />
-                      )}
+                      <SafeImage
+                        className="clan-portrait-img"
+                        src={portraitUrl}
+                        alt=""
+                        loading="lazy"
+                      />
                       <strong>{comp.name}</strong>
                     {comp.isHealer && <span className="clan-badge clan-badge--healer">Heilerin</span>}
                     {comp.isFollowing && <span className="clan-badge clan-badge--follow">Begleiter</span>}
@@ -221,14 +222,12 @@ export function ClanModal({
                 <article key={kit.id} className="clan-row">
                   <div className="clan-row-top">
                     <div className="clan-name-group">
-                      {kitPortraitUrl && (
-                        <img
-                          className="clan-portrait-img"
-                          src={kitPortraitUrl}
-                          alt=""
-                          loading="lazy"
-                        />
-                      )}
+                      <SafeImage
+                        className="clan-portrait-img"
+                        src={kitPortraitUrl}
+                        alt=""
+                        loading="lazy"
+                      />
                       <strong>{kit.name}</strong>
                       <span className={`clan-badge ${kit.graduated ? 'clan-badge--follow' : ''}`}>
                         {ageBadge}

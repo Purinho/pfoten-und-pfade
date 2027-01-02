@@ -68,16 +68,36 @@ function parseActiveSlot(raw: string | null): SaveSlotId {
   return 1;
 }
 
+function buildAutoSaveKey(
+  slotId: SaveSlotId,
+  day: number,
+  zoneId: string,
+  completedQuestCount: number,
+  companionCount: number,
+): string {
+  return `${slotId}:${day}:${zoneId}:${completedQuestCount}:${companionCount}`;
+}
+
 async function loadAllSaveSlots(
   platform: PlatformServices,
 ): Promise<{ activeSlot: SaveSlotId; slots: Record<SaveSlotId, SaveDataV1 | null> }> {
-  const activeRaw = await platform.storage.getItem(ACTIVE_SLOT_STORAGE_KEY);
-  const activeSlot = parseActiveSlot(activeRaw);
   const slots: Record<SaveSlotId, SaveDataV1 | null> = { 1: null, 2: null, 3: null };
+  let activeSlot: SaveSlotId = 1;
+
+  try {
+    const activeRaw = await platform.storage.getItem(ACTIVE_SLOT_STORAGE_KEY);
+    activeSlot = parseActiveSlot(activeRaw);
+  } catch {
+    activeSlot = 1;
+  }
 
   for (const slotId of SAVE_SLOTS) {
-    const raw = await platform.storage.getItem(getSaveSlotKey(slotId));
-    slots[slotId] = raw ? deserializeSave(raw) : null;
+    try {
+      const raw = await platform.storage.getItem(getSaveSlotKey(slotId));
+      slots[slotId] = raw ? deserializeSave(raw) : null;
+    } catch {
+      slots[slotId] = null;
+    }
   }
 
   return { activeSlot, slots };
@@ -98,9 +118,23 @@ export function App() {
     3: null,
   });
   const [savesReady, setSavesReady] = useState(false);
+  const [zoneResetKey, setZoneResetKey] = useState(0);
 
   const hydratedHostRef = useRef<SceneHost | null>(null);
   const lastAutoSaveKeyRef = useRef<string>('');
+  const saveSlotsRef = useRef(saveSlots);
+  saveSlotsRef.current = saveSlots;
+  const savingPromiseRef = useRef<Promise<void> | null>(null);
+  const activeCombatRef = useRef(snapshot.activeCombat);
+  activeCombatRef.current = snapshot.activeCombat;
+  const daySummaryRef = useRef(snapshot.daySummary);
+  daySummaryRef.current = snapshot.daySummary;
+  const herbBookOpenRef = useRef(herbBookOpen);
+  herbBookOpenRef.current = herbBookOpen;
+  const clanOpenRef = useRef(clanOpen);
+  clanOpenRef.current = clanOpen;
+  const questsOpenRef = useRef(questsOpen);
+  questsOpenRef.current = questsOpen;
 
   const blockingModalOpen = Boolean(snapshot.activeCombat || snapshot.daySummary);
   const anyOverlayOpen =
@@ -109,12 +143,17 @@ export function App() {
   // Load saved clan slots from platform storage once on mount
   useEffect(() => {
     let cancelled = false;
-    void loadAllSaveSlots(platform).then(({ activeSlot: loadedSlot, slots }) => {
-      if (cancelled) return;
-      setActiveSlot(loadedSlot);
-      setSaveSlots(slots);
-      setSavesReady(true);
-    });
+    void loadAllSaveSlots(platform)
+      .then(({ activeSlot: loadedSlot, slots }) => {
+        if (cancelled) return;
+        setActiveSlot(loadedSlot);
+        setSaveSlots(slots);
+        setSavesReady(true);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setSavesReady(true);
+      });
     return () => {
       cancelled = true;
     };
@@ -128,33 +167,62 @@ export function App() {
     hydratedHostRef.current = host;
     const saved = saveSlots[activeSlot];
     if (saved?.payload) {
+      setZoneResetKey((k) => k + 1);
       host.loadSavePayload(saved.currentZone, saved.payload);
-      lastAutoSaveKeyRef.current = `${activeSlot}:${saved.day}:${saved.currentZone}:${saved.payload.quests.completedIds.length}:${saved.payload.clan.companions.length}`;
+      lastAutoSaveKeyRef.current = buildAutoSaveKey(
+        activeSlot,
+        saved.payload.survival.day ?? saved.day,
+        saved.currentZone,
+        saved.payload.quests.completedIds.length,
+        saved.payload.clan.companions.length,
+      );
     } else {
-      lastAutoSaveKeyRef.current = `${activeSlot}:${snapshot.day}:${snapshot.zoneId}:${snapshot.completedQuestCount}:${snapshot.clan.companions.length}`;
+      lastAutoSaveKeyRef.current = buildAutoSaveKey(
+        activeSlot,
+        snapshot.day,
+        snapshot.zoneId,
+        snapshot.completedQuestCount,
+        snapshot.clan.companions.length,
+      );
     }
   }, [host, savesReady, activeSlot, saveSlots, snapshot]);
 
   const persistSlot = useCallback(
     async (slotId: SaveSlotId, currentSnap: HudSnapshot, customClanName?: string) => {
       if (!host) return;
-      const existingName = saveSlots[slotId]?.clanName;
-      const clanName = (customClanName ?? existingName ?? `Clan ${slotId}`).trim() || `Clan ${slotId}`;
-      const record: SaveDataV1 = {
-        version: SAVE_VERSION,
-        slotId,
-        clanName,
-        day: currentSnap.day,
-        season: currentSnap.season,
-        currentZone: currentSnap.zoneId,
-        savedAt: new Date().toISOString(),
-        payload: host.exportSavePayload(),
+      const runSave = async () => {
+        try {
+          const existingName = saveSlotsRef.current[slotId]?.clanName;
+          const clanName =
+            (customClanName ?? existingName ?? `Clan ${slotId}`).trim() || `Clan ${slotId}`;
+          const payload = host.exportSavePayload();
+          const record: SaveDataV1 = {
+            version: SAVE_VERSION,
+            slotId,
+            clanName,
+            day: payload.survival.day ?? currentSnap.day,
+            season: payload.survival.season ?? currentSnap.season,
+            currentZone: currentSnap.zoneId,
+            savedAt: new Date().toISOString(),
+            payload,
+          };
+          await platform.storage.setItem(getSaveSlotKey(slotId), serializeSave(record));
+          await platform.storage.setItem(ACTIVE_SLOT_STORAGE_KEY, String(slotId));
+          setSaveSlots((prev) => ({ ...prev, [slotId]: record }));
+        } catch {
+          // Ignore storage quota or privacy-mode errors so gameplay remains responsive.
+        }
       };
-      await platform.storage.setItem(getSaveSlotKey(slotId), serializeSave(record));
-      await platform.storage.setItem(ACTIVE_SLOT_STORAGE_KEY, String(slotId));
-      setSaveSlots((prev) => ({ ...prev, [slotId]: record }));
+
+      const prev = savingPromiseRef.current;
+      const next = prev ? prev.then(runSave, runSave) : runSave();
+      savingPromiseRef.current = next;
+      await next;
+      if (savingPromiseRef.current === next) {
+        savingPromiseRef.current = null;
+      }
     },
-    [host, platform, saveSlots],
+    [host, platform],
   );
 
   // Auto-save active slot on meaningful progression changes
@@ -162,7 +230,13 @@ export function App() {
     if (!host || !savesReady || hydratedHostRef.current !== host || snapshot.daySummary?.isGameOver) {
       return;
     }
-    const key = `${activeSlot}:${snapshot.day}:${snapshot.zoneId}:${snapshot.completedQuestCount}:${snapshot.clan.companions.length}`;
+    const key = buildAutoSaveKey(
+      activeSlot,
+      snapshot.day,
+      snapshot.zoneId,
+      snapshot.completedQuestCount,
+      snapshot.clan.companions.length,
+    );
     if (key === lastAutoSaveKeyRef.current) {
       return;
     }
@@ -185,17 +259,20 @@ export function App() {
     [host],
   );
   const handleToggleCrouch = useCallback(() => {
+    if (blockingModalOpen) return;
     host?.toggleCrouch();
     void platform.haptics.impact('light');
-  }, [host, platform]);
+  }, [blockingModalOpen, host, platform]);
   const handleToggleRoadSprint = useCallback(() => {
+    if (blockingModalOpen) return;
     host?.toggleRoadSprint();
     void platform.haptics.impact('light');
-  }, [host, platform]);
+  }, [blockingModalOpen, host, platform]);
   const handlePawAction = useCallback(() => {
+    if (blockingModalOpen) return;
     host?.triggerPawAction();
     void platform.haptics.impact('light');
-  }, [host, platform]);
+  }, [blockingModalOpen, host, platform]);
   const handleToggleHerbBook = useCallback(() => {
     if (blockingModalOpen) return;
     setMenuOpen(false);
@@ -263,10 +340,11 @@ export function App() {
     setHerbBookOpen(false);
     setClanOpen(false);
     setQuestsOpen(false);
-    lastAutoSaveKeyRef.current = '';
+    setZoneResetKey((k) => k + 1);
+    lastAutoSaveKeyRef.current = buildAutoSaveKey(activeSlot, 1, 'camp', 0, 0);
     host?.restartGame();
     void platform.haptics.impact('medium');
-  }, [host, platform]);
+  }, [activeSlot, host, platform]);
   const handleSaveNow = useCallback(() => {
     void persistSlot(activeSlot, snapshot);
     void platform.haptics.impact('light');
@@ -275,13 +353,20 @@ export function App() {
     (slotId: SaveSlotId) => {
       if (!host) return;
       setActiveSlot(slotId);
-      void platform.storage.setItem(ACTIVE_SLOT_STORAGE_KEY, String(slotId));
+      void platform.storage.setItem(ACTIVE_SLOT_STORAGE_KEY, String(slotId)).catch(() => {});
       const targetSave = saveSlots[slotId];
+      setZoneResetKey((k) => k + 1);
       if (targetSave?.payload) {
-        lastAutoSaveKeyRef.current = `${slotId}:${targetSave.day}:${targetSave.currentZone}:${targetSave.payload.quests.completedIds.length}:${targetSave.payload.clan.companions.length}`;
+        lastAutoSaveKeyRef.current = buildAutoSaveKey(
+          slotId,
+          targetSave.payload.survival.day ?? targetSave.day,
+          targetSave.currentZone,
+          targetSave.payload.quests.completedIds.length,
+          targetSave.payload.clan.companions.length,
+        );
         host.loadSavePayload(targetSave.currentZone, targetSave.payload);
       } else {
-        lastAutoSaveKeyRef.current = '';
+        lastAutoSaveKeyRef.current = buildAutoSaveKey(slotId, 1, 'camp', 0, 0);
         host.restartGame();
       }
       setMenuOpen(false);
@@ -291,14 +376,21 @@ export function App() {
   );
   const handleDeleteSlot = useCallback(
     (slotId: SaveSlotId) => {
-      void platform.storage.removeItem(getSaveSlotKey(slotId));
+      void platform.storage.removeItem(getSaveSlotKey(slotId)).catch(() => {});
       setSaveSlots((prev) => ({ ...prev, [slotId]: null }));
       if (slotId === activeSlot) {
-        lastAutoSaveKeyRef.current = '';
+        // Suppress immediate auto-save resurrection until next real progression change or explicit save
+        lastAutoSaveKeyRef.current = buildAutoSaveKey(
+          activeSlot,
+          snapshot.day,
+          snapshot.zoneId,
+          snapshot.completedQuestCount,
+          snapshot.clan.companions.length,
+        );
       }
       void platform.haptics.impact('light');
     },
-    [activeSlot, platform],
+    [activeSlot, platform, snapshot],
   );
   const handleRenameSlot = useCallback(
     (slotId: SaveSlotId, newName: string) => {
@@ -306,38 +398,39 @@ export function App() {
       if (slotId === activeSlot) {
         void persistSlot(slotId, snapshot, cleanName);
       } else {
-        const existing = saveSlots[slotId];
+        const existing = saveSlotsRef.current[slotId];
         if (!existing) return;
         const updated: SaveDataV1 = {
           ...existing,
           clanName: cleanName,
           savedAt: new Date().toISOString(),
         };
-        void platform.storage.setItem(getSaveSlotKey(slotId), serializeSave(updated));
+        void platform.storage.setItem(getSaveSlotKey(slotId), serializeSave(updated)).catch(() => {});
         setSaveSlots((prev) => ({ ...prev, [slotId]: updated }));
       }
       void platform.haptics.impact('light');
     },
-    [activeSlot, persistSlot, platform, saveSlots, snapshot],
+    [activeSlot, persistSlot, platform, snapshot],
   );
   const handleToggleMenu = useCallback(() => {
-    if (snapshot.activeCombat) {
-      if (snapshot.activeCombat.status !== 'ongoing') {
+    const activeCombat = activeCombatRef.current;
+    if (activeCombat) {
+      if (activeCombat.status !== 'ongoing') {
         host?.closeCombatModal();
       }
       return;
     }
-    if (snapshot.daySummary) {
+    if (daySummaryRef.current) {
       return;
     }
-    if (herbBookOpen || clanOpen || questsOpen) {
+    if (herbBookOpenRef.current || clanOpenRef.current || questsOpenRef.current) {
       setHerbBookOpen(false);
       setClanOpen(false);
       setQuestsOpen(false);
       return;
     }
     setMenuOpen((prev) => !prev);
-  }, [snapshot.activeCombat, snapshot.daySummary, host, herbBookOpen, clanOpen, questsOpen]);
+  }, [host]);
 
   useKeyboardControls({
     host,
@@ -363,6 +456,8 @@ export function App() {
         herbBookOpen={herbBookOpen}
         clanOpen={clanOpen}
         questsOpen={questsOpen}
+        anyOverlayOpen={anyOverlayOpen}
+        zoneResetKey={zoneResetKey}
         onToggleMenu={handleToggleMenu}
         onToggleHerbBook={handleToggleHerbBook}
         onToggleClan={handleToggleClan}

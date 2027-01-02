@@ -1,6 +1,8 @@
-import { useEffect, useRef } from 'react';
+import { useRef } from 'react';
 import { getHerbArtworkUrl } from '../data/artworks';
 import { type ActiveCondition, HERB_CATALOG, type HerbId, getHerbDefinition } from '../engine';
+import { SafeImage } from './SafeImage';
+import { useModalFocus } from './useModalFocus';
 
 interface HerbBookModalProps {
   herbs: Record<HerbId, number>;
@@ -19,16 +21,17 @@ export function HerbBookModal({
   onTreatCondition,
   onClose,
 }: HerbBookModalProps) {
+  const dialogRef = useRef<HTMLElement | null>(null);
   const closeBtnRef = useRef<HTMLButtonElement | null>(null);
   const totalHerbs = HERB_CATALOG.reduce((sum, herb) => sum + (herbs[herb.id] ?? 0), 0);
 
-  useEffect(() => {
-    closeBtnRef.current?.focus();
-  }, []);
+  useModalFocus(dialogRef, true, closeBtnRef);
 
   return (
     <div className="modal-backdrop" role="presentation" onClick={onClose}>
       <section
+        ref={dialogRef}
+        tabIndex={-1}
         className="modal-card herb-book-card"
         role="dialog"
         aria-modal="true"
@@ -105,22 +108,26 @@ export function HerbBookModal({
               >
                 <div className="herb-entry-top">
                   <span className="herb-badge-icon" aria-hidden="true">
-                    {artworkUrl ? (
-                      <img className="herb-artwork-img" src={artworkUrl} alt="" loading="lazy" />
-                    ) : (
-                      <svg viewBox="0 0 28 28" width="24" height="24">
-                        <path
-                          d="M14 25 V11 M14 19 L8 14 M14 17 L20 12"
-                          stroke="#3b6e3c"
-                          strokeWidth="2.2"
-                          strokeLinecap="round"
-                          fill="none"
-                        />
-                        <circle cx="14" cy="9" r="4.6" fill={herb.colorHex} stroke="#2b241c" strokeWidth="1" />
-                        <circle cx="8" cy="13" r="3" fill={herb.colorHex} stroke="#2b241c" strokeWidth="0.9" />
-                        <circle cx="20" cy="11.5" r="3" fill={herb.colorHex} stroke="#2b241c" strokeWidth="0.9" />
-                      </svg>
-                    )}
+                    <SafeImage
+                      className="herb-artwork-img"
+                      src={artworkUrl}
+                      alt=""
+                      loading="lazy"
+                      fallback={
+                        <svg viewBox="0 0 28 28" width="24" height="24">
+                          <path
+                            d="M14 25 V11 M14 19 L8 14 M14 17 L20 12"
+                            stroke="#3b6e3c"
+                            strokeWidth="2.2"
+                            strokeLinecap="round"
+                            fill="none"
+                          />
+                          <circle cx="14" cy="9" r="4.6" fill={herb.colorHex} stroke="#2b241c" strokeWidth="1" />
+                          <circle cx="8" cy="13" r="3" fill={herb.colorHex} stroke="#2b241c" strokeWidth="0.9" />
+                          <circle cx="20" cy="11.5" r="3" fill={herb.colorHex} stroke="#2b241c" strokeWidth="0.9" />
+                        </svg>
+                      }
+                    />
                   </span>
                   <div className="herb-entry-title-group">
                     <h3 className="herb-entry-name">

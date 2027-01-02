@@ -1,5 +1,6 @@
-import { useEffect, useRef } from 'react';
+import { useRef } from 'react';
 import { QUEST_CATALOG, type QuestDefinition } from '../engine';
+import { useModalFocus } from './useModalFocus';
 
 interface QuestLogModalProps {
   activeQuests: QuestDefinition[];
@@ -16,18 +17,19 @@ export function QuestLogModal({
   totalCount,
   onClose,
 }: QuestLogModalProps) {
+  const dialogRef = useRef<HTMLElement | null>(null);
   const closeBtnRef = useRef<HTMLButtonElement | null>(null);
   const activeIdSet = new Set(activeQuests.map((q) => q.id));
   const completedIdSet = new Set(completedIds);
   const allCompleted = activeQuests.length === 0 && completedCount >= totalCount;
 
-  useEffect(() => {
-    closeBtnRef.current?.focus();
-  }, []);
+  useModalFocus(dialogRef, true, closeBtnRef);
 
   return (
     <div className="modal-backdrop" role="presentation" onClick={onClose}>
       <section
+        ref={dialogRef}
+        tabIndex={-1}
         className="modal-card"
         role="dialog"
         aria-modal="true"

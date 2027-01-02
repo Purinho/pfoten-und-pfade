@@ -6,6 +6,8 @@ import {
   COMBAT_ACTION_COST,
   COMBAT_REST_GAIN,
 } from '../engine';
+import { useImageAvailability } from './SafeImage';
+import { useModalFocus } from './useModalFocus';
 
 interface CombatModalProps {
   combat: CombatState;
@@ -71,6 +73,7 @@ function IntentIcon({ intent }: { intent: CombatState['enemyIntent'] }) {
 }
 
 export function CombatModal({ combat, onAction, onClose }: CombatModalProps) {
+  const dialogRef = useRef<HTMLElement | null>(null);
   const continueBtnRef = useRef<HTMLButtonElement | null>(null);
   const staminaPct = Math.max(
     0,
@@ -81,6 +84,9 @@ export function CombatModal({ combat, onAction, onClose }: CombatModalProps) {
   const portraitUrl = getPredatorArtworkUrl(
     combat.isSparring ? 'kit_sparring' : combat.predatorKind,
   );
+  const portrait = useImageAvailability(portraitUrl);
+
+  useModalFocus(dialogRef, true);
 
   useEffect(() => {
     if (combat.status !== 'ongoing') {
@@ -121,6 +127,8 @@ export function CombatModal({ combat, onAction, onClose }: CombatModalProps) {
   return (
     <div className="modal-backdrop" role="presentation">
       <section
+        ref={dialogRef}
+        tabIndex={-1}
         className="modal-card combat-card"
         role="dialog"
         aria-modal="true"
@@ -165,12 +173,14 @@ export function CombatModal({ combat, onAction, onClose }: CombatModalProps) {
           </div>
         </header>
 
-        {portraitUrl && (
+        {portrait.isAvailable && portraitUrl && (
           <div className="combat-portrait-wrap">
             <img
               className="combat-portrait-img"
               src={portraitUrl}
               alt={combat.predatorName}
+              decoding="async"
+              onError={portrait.handleError}
             />
           </div>
         )}

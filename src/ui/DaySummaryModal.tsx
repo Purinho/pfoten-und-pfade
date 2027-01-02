@@ -1,6 +1,8 @@
-import { useEffect, useRef } from 'react';
+import { useRef } from 'react';
 import { getZoneArtworkUrl } from '../data/artworks';
 import { type DaySummary, SEASON_LABELS } from '../engine';
+import { useImageAvailability } from './SafeImage';
+import { useModalFocus } from './useModalFocus';
 
 interface DaySummaryModalProps {
   summary: DaySummary;
@@ -12,24 +14,32 @@ function formatPrey(count: number): string {
 }
 
 export function DaySummaryModal({ summary, onContinue }: DaySummaryModalProps) {
+  const dialogRef = useRef<HTMLElement | null>(null);
   const continueBtnRef = useRef<HTMLButtonElement | null>(null);
   const campBannerUrl = getZoneArtworkUrl('camp');
+  const campBanner = useImageAvailability(campBannerUrl);
 
-  useEffect(() => {
-    continueBtnRef.current?.focus();
-  }, []);
+  useModalFocus(dialogRef, true, continueBtnRef);
 
   return (
     <div className="modal-backdrop" role="presentation">
       <section
+        ref={dialogRef}
+        tabIndex={-1}
         className={`modal-card day-summary-card ${summary.isGameOver ? 'day-summary-card--gameover' : ''}`}
         role="dialog"
         aria-modal="true"
         aria-labelledby="day-summary-title"
       >
-        {campBannerUrl && (
+        {campBanner.isAvailable && campBannerUrl && (
           <div className="day-summary-banner">
-            <img src={campBannerUrl} alt="" loading="lazy" />
+            <img
+              src={campBannerUrl}
+              alt=""
+              loading="lazy"
+              decoding="async"
+              onError={campBanner.handleError}
+            />
           </div>
         )}
         <header className="modal-header">
